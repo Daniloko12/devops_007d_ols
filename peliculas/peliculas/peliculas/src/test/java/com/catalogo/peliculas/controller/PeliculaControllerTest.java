@@ -151,6 +151,22 @@ class PeliculaControllerTest {
     }
 
     @Test
+    void crearPeliculaConTextosMasLargosQueLaColumnaRetorna400() throws Exception {
+        String jsonLargo = """
+                {"titulo":"%s","genero":"%s","anio":2020,"actorPrincipal":"Actor"}
+                """.formatted("T".repeat(101), "G".repeat(256));
+
+        mockMvc.perform(post("/peliculas/agregar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonLargo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.titulo").value("El título no puede superar los 100 caracteres"))
+                .andExpect(jsonPath("$.errores.genero").exists());
+
+        verify(service, never()).guardarPelicula(any());
+    }
+
+    @Test
     void crearPeliculaConJsonMalformadoRetorna400() throws Exception {
         mockMvc.perform(post("/peliculas/agregar")
                         .contentType(MediaType.APPLICATION_JSON)
