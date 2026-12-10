@@ -1,0 +1,44 @@
+# Autoescalado horizontal del microservicio (HorizontalPodAutoscaler, autoscaling/v2).
+# - Mínimo 2 réplicas (alta disponibilidad) y máximo 5.
+# - Escala según el uso de CPU del contenedor "peliculas" respecto de su request (250m):
+#   si el promedio supera el 70 %, agrega réplicas; si baja, las retira de a una.
+# - Se usa ContainerResource (y no Resource) para medir solo el contenedor de la app,
+#   sin contar el sidecar de Istio que comparte el pod.
+# - Las métricas de CPU las entrega metrics-server (scripts/install-monitoring.sh).
+# El Deployment no fija "replicas": el número de réplicas lo administra este HPA.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: peliculas
+  labels:
+    app.kubernetes.io/name: peliculas
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: peliculas
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: ContainerResource
+      containerResource:
+        name: cpu
+        container: peliculas
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    # Sube rápido ante carga: hasta 2 pods nuevos cada 30 s
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    # Baja con calma: espera 2 min de carga baja y retira 1 pod por minuto
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

@@ -97,9 +97,9 @@ fi
 
 echo "==> 2. Prometheus (puede tardar hasta 3 min en descubrir los targets)"
 port_forward monitoring svc/kps-prometheus "$PROM_PORT" 9090
-# Todas las réplicas definidas en el Deployment deben estar siendo scrapeadas
-REPLICAS="$(kubectl -n peliculas get deployment peliculas -o jsonpath='{.spec.replicas}')"
-esperar_minimo "Réplicas de peliculas scrapeadas (up, esperadas: $REPLICAS)" \
+# Al menos el mínimo de réplicas del HPA debe estar siendo scrapeado
+REPLICAS="$(kubectl -n peliculas get hpa peliculas -o jsonpath='{.spec.minReplicas}')"
+esperar_minimo "Réplicas de peliculas scrapeadas (up, mínimo: $REPLICAS)" \
   "consulta_prometheus 'sum(up{job=\"peliculas\"})'" "$REPLICAS" 180
 esperar_minimo "MySQL disponible (mysql_up)" "consulta_prometheus 'max(mysql_up)'" 1 180
 esperar_minimo "Pushgateway scrapeado (up)" "consulta_prometheus 'sum(up{job=\"pushgateway\"})'" 1 180
@@ -108,6 +108,13 @@ echo "==> 3. Loki"
 port_forward monitoring svc/loki-gateway "$LOKI_PORT" 80
 esperar_minimo "Líneas de log de peliculas en Loki (10 min)" \
   "consulta_loki 'sum(count_over_time({namespace=\"peliculas\"}[10m]))'" 1 120
+
+echo "==> 4. Autoescalado (HPA y metrics-server)"
+HPA_MIN="$(kubectl -n peliculas get hpa peliculas -o jsonpath='{.spec.minReplicas}')"
+esperar_minimo "HPA: réplicas actuales >= mínimo ($HPA_MIN)" \
+  "kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentReplicas}'" "$HPA_MIN" 120
+esperar_minimo "HPA recibe el uso de CPU desde metrics-server (%)" \
+  "kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentMetrics[0].containerResource.current.averageUtilization}'" 0 180
 
 echo
 if ((FALLAS > 0)); then

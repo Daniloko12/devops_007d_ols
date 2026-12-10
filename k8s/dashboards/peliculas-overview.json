@@ -52,7 +52,7 @@
       "type": "stat",
       "title": "Réplicas respondiendo",
       "id": 2,
-      "description": "Pods de peliculas que Prometheus logra scrapear (deseadas: 2).",
+      "description": "Pods de peliculas que Prometheus logra scrapear (mínimo del HPA: 2).",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -1452,6 +1452,238 @@
     },
     {
       "type": "row",
+      "title": "Escalabilidad: autoescalado (HPA)",
+      "id": 35,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 41
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Réplicas del HPA: actuales, deseadas, mínimo y máximo",
+      "id": 36,
+      "description": "El HPA ajusta las réplicas entre el mínimo y el máximo según el uso de CPU (objetivo 70 % del request).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 42
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"peliculas\", namespace=\"peliculas\"})",
+          "refId": "A",
+          "legendFormat": "actuales",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_status_desired_replicas{horizontalpodautoscaler=\"peliculas\", namespace=\"peliculas\"})",
+          "refId": "B",
+          "legendFormat": "deseadas",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_spec_min_replicas{horizontalpodautoscaler=\"peliculas\", namespace=\"peliculas\"})",
+          "refId": "C",
+          "legendFormat": "mínimo",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler=\"peliculas\", namespace=\"peliculas\"})",
+          "refId": "D",
+          "legendFormat": "máximo",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "stepAfter"
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mínimo|máximo"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU por pod vs. objetivo del HPA (% del request)",
+      "id": 37,
+      "description": "Uso de CPU del contenedor peliculas como porcentaje de su request (250m). Sobre la línea del objetivo, el HPA agrega réplicas.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 42
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "100 * sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"peliculas\", container=\"peliculas\"}[$__rate_interval])) / sum by (pod) (kube_pod_container_resource_requests{namespace=\"peliculas\", container=\"peliculas\", resource=\"cpu\"})",
+          "refId": "A",
+          "legendFormat": "{{pod}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(kube_horizontalpodautoscaler_spec_target_metric{horizontalpodautoscaler=\"peliculas\", namespace=\"peliculas\", metric_name=\"cpu\"})",
+          "refId": "B",
+          "legendFormat": "objetivo",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "objetivo"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
       "title": "CI/CD: métricas del pipeline (Pushgateway)",
       "id": 23,
       "collapsed": false,
@@ -1459,7 +1691,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 41
+        "y": 50
       },
       "panels": []
     },
@@ -1472,7 +1704,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 42
+        "y": 51
       },
       "datasource": {
         "type": "prometheus",
@@ -1539,7 +1771,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 42
+        "y": 51
       },
       "datasource": {
         "type": "prometheus",
@@ -1606,7 +1838,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 42
+        "y": 51
       },
       "datasource": {
         "type": "prometheus",
@@ -1680,7 +1912,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 42
+        "y": 51
       },
       "datasource": {
         "type": "prometheus",
@@ -1743,7 +1975,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 42
+        "y": 51
       },
       "datasource": {
         "type": "prometheus",
@@ -1814,7 +2046,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 42
+        "y": 51
       },
       "datasource": {
         "type": "prometheus",
@@ -1881,7 +2113,7 @@
         "h": 3,
         "w": 24,
         "x": 0,
-        "y": 46
+        "y": 55
       },
       "datasource": {
         "type": "prometheus",
@@ -1943,7 +2175,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 49
+        "y": 58
       },
       "panels": []
     },
@@ -1956,7 +2188,7 @@
         "h": 7,
         "w": 24,
         "x": 0,
-        "y": 50
+        "y": 59
       },
       "datasource": {
         "type": "loki",
@@ -2014,7 +2246,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 57
+        "y": 66
       },
       "datasource": {
         "type": "loki",
@@ -2049,7 +2281,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 67
+        "y": 76
       },
       "datasource": {
         "type": "loki",
