@@ -1,0 +1,15 @@
+# Valores del Ingress Gateway (chart istio/gateway). Con el nombre de release
+# "istio-ingressgateway" sus pods quedan con la etiqueta istio=ingressgateway,
+# que es la que selecciona el Gateway de k8s/istio/gateway.yaml.
+service:
+  # kind no asigna IPs a Services LoadBalancer: se accede con port-forward
+  type: ClusterIP
+autoscaling:
+  enabled: false
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi

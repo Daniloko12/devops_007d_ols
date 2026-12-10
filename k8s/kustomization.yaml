@@ -1,7 +1,8 @@
 # Manifiestos del microservicio "peliculas" (namespace peliculas).
 # Aplicar con:  kubectl apply -k k8s/
-# Requisitos previos: stack de monitoreo instalado (CRDs ServiceMonitor/PrometheusRule)
-# y el Secret mysql-credentials creado por scripts/create-secrets.sh.
+# Requisitos previos: stack de monitoreo instalado (CRDs ServiceMonitor/PrometheusRule),
+# Istio instalado (CRDs Gateway/VirtualService/...) y el Secret mysql-credentials
+# creado por scripts/create-secrets.sh.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -21,6 +22,12 @@ resources:
   - pdb.yaml
   - servicemonitor.yaml
   - prometheusrule.yaml
+  # Malla de servicios (requiere Istio instalado: scripts/install-istio.sh)
+  - istio/gateway.yaml
+  - istio/virtualservice.yaml
+  - istio/destinationrule.yaml
+  - istio/peerauthentication.yaml
+  - istio/podmonitor.yaml
 
 # Los ConfigMaps se generan con un sufijo hash: si cambia su contenido,
 # Kubernetes reinicia automáticamente los pods que los usan.

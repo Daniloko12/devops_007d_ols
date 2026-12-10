@@ -25,6 +25,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: peliculas
+      annotations:
+        # Istio: las conexiones a MySQL (3306) no pasan por el sidecar, porque MySQL está
+        # fuera de la malla. También permite que el init container espere a MySQL.
+        traffic.sidecar.istio.io/excludeOutboundPorts: "3306"
     spec:
       securityContext:
         runAsNonRoot: true

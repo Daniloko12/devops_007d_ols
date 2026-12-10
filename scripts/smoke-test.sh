@@ -10,6 +10,7 @@ set -euo pipefail
 APP_PORT=18080
 PROM_PORT=19090
 LOKI_PORT=13100
+GW_PORT=18082
 FALLAS=0
 PIDS=()
 
@@ -115,6 +116,22 @@ esperar_minimo "HPA: réplicas actuales >= mínimo ($HPA_MIN)" \
   "kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentReplicas}'" "$HPA_MIN" 120
 esperar_minimo "HPA recibe el uso de CPU desde metrics-server (%)" \
   "kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentMetrics[0].containerResource.current.averageUtilization}'" 0 180
+
+echo "==> 5. Istio (malla de servicios)"
+CON_SIDECAR="$(kubectl -n peliculas get pods -l app.kubernetes.io/name=peliculas \
+  -o jsonpath='{range .items[*]}{.metadata.labels.security\.istio\.io/tlsMode}{"\n"}{end}' | grep -c '^istio$' || true)"
+if ((CON_SIDECAR >= 1)); then
+  ok "Pods de peliculas con sidecar de Istio ($CON_SIDECAR)"
+else
+  falla "Los pods de peliculas no tienen el sidecar de Istio"
+fi
+port_forward istio-ingress svc/istio-ingressgateway "$GW_PORT" 80
+GW="http://localhost:$GW_PORT"
+verificar_http "API a través del Ingress Gateway (/peliculas)" "$GW/peliculas" 200
+verificar_http "Actuator no expuesto por el Ingress Gateway" "$GW/actuator/health" 404
+for _ in $(seq 1 20); do curl -s -o /dev/null "$GW/peliculas" || true; done
+esperar_minimo "Métricas de Istio en Prometheus (istio_requests_total)" \
+  "consulta_prometheus 'sum(istio_requests_total{reporter=\"destination\", destination_workload=\"peliculas\"})'" 1 180
 
 echo
 if ((FALLAS > 0)); then

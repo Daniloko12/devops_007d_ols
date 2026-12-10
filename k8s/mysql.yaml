@@ -32,6 +32,9 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: mysql
+        # MySQL queda fuera de la malla de Istio: es un protocolo "server-first"
+        # (el servidor habla primero) y no se beneficia del proxy HTTP
+        sidecar.istio.io/inject: "false"
     spec:
       # MySQL corre con el usuario "mysql" (UID 999) de la imagen oficial, no como root
       securityContext:
