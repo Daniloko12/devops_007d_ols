@@ -88,4 +88,18 @@ class ObservabilidadIntegrationTest {
         mockMvc.perform(get(ubicacion))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    void tituloDe101CaracteresSeRechazaCon400YNoLlegaALaBaseDeDatos() throws Exception {
+        // Antes del hotfix la base de datos rechazaba el texto y la API respondía 409 (conflicto)
+        String json = """
+                {"titulo":"%s","genero":"Drama","anio":2020,"actorPrincipal":"Actor"}
+                """.formatted("x".repeat(101));
+
+        mockMvc.perform(post("/peliculas/agregar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores.titulo").value("El título no puede superar los 100 caracteres"));
+    }
 }

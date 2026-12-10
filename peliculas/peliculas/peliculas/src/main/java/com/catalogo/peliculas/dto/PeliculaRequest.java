@@ -4,6 +4,7 @@ import com.catalogo.peliculas.model.Pelicula;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 /**
  * Datos que el cliente envía para crear o actualizar una película.
@@ -15,10 +16,15 @@ import jakarta.validation.constraints.NotNull;
  */
 public record PeliculaRequest(
 
+        // Los máximos coinciden con el largo de las columnas en la base de datos
+        // (titulo VARCHAR(100); genero y actor_principal VARCHAR(255)). Sin ellos, un texto
+        // más largo llegaba a MySQL y la API respondía 409 "Ya existe una película" en vez de 400.
         @NotBlank(message = "El título no puede estar vacío")
+        @Size(max = 100, message = "El título no puede superar los 100 caracteres")
         String titulo,
 
         @NotBlank(message = "El género no puede estar vacío")
+        @Size(max = 255, message = "El género no puede superar los 255 caracteres")
         String genero,
 
         @NotNull(message = "El año no puede ser nulo")
@@ -26,6 +32,7 @@ public record PeliculaRequest(
         Integer anio,
 
         @NotBlank(message = "El actor principal no puede estar vacío")
+        @Size(max = 255, message = "El actor principal no puede superar los 255 caracteres")
         String actorPrincipal) {
 
     /** Convierte la petición en una entidad nueva (sin id: lo asigna la base de datos). */
