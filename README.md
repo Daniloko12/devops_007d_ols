@@ -94,14 +94,7 @@ Sobre la base de la EP3, cada cambio de esta entrega responde a un problema conc
 
 **Docker Hub.** La imagen se publica ahí solo si pasaron las pruebas, los gates y Trivy. Trivy bloquea las vulnerabilidades altas o críticas que ya tienen corrección (`--ignore-unfixed`). Las de severidad baja o media, o las que todavía no tienen parche, no detienen la publicación.
 
-### Conclusiones y reflexiones individuales (EFT)
-
-
-#### Conclusiones
-
-_Pendiente: redacción del equipo._
-
-#### Reflexión individual
+### Reflexión individual (EFT)
 
 Lo que más me enseñó esta etapa fue que muchas fallas del pipeline no venían de mi código. El gate de SonarCloud empezó a fallar porque el token había vencido, y lo resolví generando uno nuevo y actualizando el secreto `SONAR_TOKEN`. Después un job falló con un error 429 de Maven Central, que es un límite de solicitudes del repositorio de dependencias. Y Trivy bloqueó una imagen que antes había pasado, porque se habían publicado vulnerabilidades nuevas de Alpine. En los tres casos aprendí a leer el log completo antes de cambiar cualquier cosa.
 
@@ -119,14 +112,14 @@ En esta entrega usé Claude Opus 5.5 (Anthropic) como asistente de desarrollo.
 - Código y pruebas del filtro por género (`GET /peliculas/genero/{genero}`) y de los dos hotfix (validación del largo de campos y `apk upgrade` en la imagen final), incluido el diagnóstico del bloqueo de Trivy.
 - Etapas del `Dockerfile` (pruebas dentro del contenedor) y cambios al pipeline (`ci.yml`): publicación en Docker Hub, job `convenciones-pr` y entorno `produccion`.
 - Manifiestos y scripts de Kubernetes: HPA, PodDisruptionBudget, metrics-server, Istio (Gateway, VirtualService, DestinationRule, PeerAuthentication, PodMonitor), paneles nuevos de Grafana y verificaciones del smoke test.
-- Documentación técnica: `docs/estrategia-ramas.md` (excepto la sección 10), `CONTRIBUTING.md`, la sección EFT del README (excepto la justificación técnica, las conclusiones y la reflexión) y la matriz de cumplimiento.
+- Documentación técnica: `docs/estrategia-ramas.md`, `CONTRIBUTING.md`, la sección EFT del README (excepto la justificación técnica y la reflexión) y la matriz de cumplimiento.
 - Mensajes de commit y descripciones de los Pull Requests.
 
-**Qué hice yo:** apliqué cada cambio con su rama y su Pull Request (#60 a #70), revisé los resultados del pipeline, renové el token de SonarCloud, configuré Docker Hub y el entorno `produccion`, y aprobé el despliegue a producción.
+**Qué hice yo:** apliqué cada cambio con su rama y su Pull Request (desde el #60), revisé los resultados del pipeline, renové el token de SonarCloud, configuré Docker Hub y el entorno `produccion`, y aprobé el despliegue a producción.
 
 **Cómo se validó:** con los checks de cada Pull Request (pruebas y cobertura ≥ 80 % dentro del contenedor, SonarCloud, Snyk, Gitleaks y Trivy), un despliegue de prueba desde `develop` en GitHub Actions (17 de 17 verificaciones) y el release aprobado en `produccion` (40 pruebas, 100 % de cobertura y 0 vulnerabilidades altas, registrado en `historial.csv`).
 
-**Sin IA:** la justificación técnica, las conclusiones, la reflexión individual y la elección del modelo de ramas (sección 10 de `docs/estrategia-ramas.md`). La IA solo revisó su exactitud técnica.
+**Sin IA:** la justificación técnica y la reflexión individual. La IA solo revisó su exactitud técnica.
 
 La redacción de esta declaración también la propuso la IA, a partir de lo realizado, y yo la revisé.
 
