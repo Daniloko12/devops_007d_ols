@@ -2,11 +2,100 @@
 
 [![CI/CD Microservicio Peliculas](https://github.com/Daniloko12/devops_007d_ols/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Daniloko12/devops_007d_ols/actions/workflows/ci.yml)
 
-API REST de catálogo de películas (Java 21, Spring Boot 4.0.10, MySQL 8.0) con pipeline CI/CD,
-despliegue orquestado en Kubernetes y observabilidad completa (métricas, logs, trazas, alertas y dashboards).
+API REST de catálogo de películas (Java 21, Spring Boot 4.1.3, MySQL 8.0) con pipeline CI/CD,
+despliegue orquestado en Kubernetes con autoescalado y malla de servicios (Istio), y observabilidad
+completa (métricas, logs, trazas, alertas y dashboards).
 
-- [Evaluación Parcial 3: Observabilidad y entornos reales](#evaluación-parcial-3-observabilidad-y-entornos-reales)
+- [Evaluación Final Transversal (EFT)](#evaluación-final-transversal-eft)
+- [Evaluación Parcial 3: Observabilidad y entornos reales](#evaluación-parcial-3-observabilidad-y-entornos-reales) (arquitectura, pipeline, despliegue y observabilidad)
 - [Documentación de evaluaciones anteriores (EP1 y EP2)](#documentación-de-evaluaciones-anteriores-ep1-y-ep2)
+
+---
+
+## Evaluación Final Transversal (EFT)
+
+Entrega final del proyecto: el ciclo de vida completo del microservicio automatizado con GitHub
+Actions, Docker y Kubernetes. Sobre lo construido en las evaluaciones parciales se agregó:
+estrategia de ramas documentada y aplicada (`feature/*` y `hotfix/*` con Pull Requests),
+pruebas ejecutadas dentro del contenedor, publicación en Docker Hub, autoescalado (HPA),
+malla de servicios Istio y aprobación obligatoria para desplegar a producción.
+
+### Requisitos de la pauta y dónde se cumplen
+
+| Requisito (pauta EFT) | IE | Implementación | Evidencia |
+|---|---|---|---|
+| Esquema de ramas: `main` y ramas temporales `feature/*`, `hotfix/*` | IE1 | `main`, `develop`, `feature/*`, `hotfix/*` y tipos de apoyo ([docs/estrategia-ramas.md](docs/estrategia-ramas.md)) | [Ramas](https://github.com/Daniloko12/devops_007d_ols/branches/all) |
+| Nueva característica y hotfix integrados por Pull Request | IE3 | `feature/filtro-por-genero` → `develop` (endpoint `GET /peliculas/genero/{genero}`); `hotfix/parches-seguridad-imagen` → `main` y `develop` (Trivy bloqueó la imagen por vulnerabilidades nuevas de Alpine: se actualizan los paquetes en la imagen final); `hotfix/validar-largo-campos` → `main` y `develop` (un título de más de 100 caracteres respondía 409 en vez de 400) | [PR de la feature](https://github.com/Daniloko12/devops_007d_ols/pulls?q=is%3Apr+head%3Afeature%2Ffiltro-por-genero) · [PR hotfix imagen](https://github.com/Daniloko12/devops_007d_ols/pulls?q=is%3Apr+head%3Ahotfix%2Fparches-seguridad-imagen) · [PR hotfix validación](https://github.com/Daniloko12/devops_007d_ols/pulls?q=is%3Apr+head%3Ahotfix%2Fvalidar-largo-campos) |
+| Documentación del propósito y uso de cada rama, convenciones | IE5 | [docs/estrategia-ramas.md](docs/estrategia-ramas.md), [CONTRIBUTING.md](CONTRIBUTING.md), plantilla de PR, job `convenciones-pr` | Check `convenciones-pr` en cada PR |
+| Dockerfile para contenerizar la aplicación | IE2 | `Dockerfile` multi-stage: dependencias → pruebas → compilación → imagen final JRE Alpine, usuario no root (UID 10001) | `Dockerfile` |
+| Pipeline en GitHub Actions | IE4 | `.github/workflows/ci.yml` (sección [Arquitectura](#1-arquitectura)) | [Actions](https://github.com/Daniloko12/devops_007d_ols/actions/workflows/ci.yml) |
+| Construcción de la imagen Docker | IE6 | Job `imagen-docker` (Buildx, caché, tag `sha-<commit>`) | Resumen de cada run |
+| Pruebas unitarias dentro del contenedor | IE7 | `gate-tests-cobertura`: `docker build --target reportes-pruebas` ejecuta `mvn verify` (JUnit, Mockito, H2, JaCoCo ≥ 80 %) en el contenedor; local: `scripts/pruebas-en-contenedor.sh` | Artefacto `reportes-pruebas` |
+| Publicación en Docker Hub si las pruebas pasan | IE7 | `imagen-docker` publica `docker.io/<usuario>/peliculas:sha-<commit>` y `:latest` solo si las pruebas, los 4 gates y Trivy pasaron | Docker Hub del usuario configurado en `DOCKERHUB_USUARIO` |
+| Acciones en cada push a `develop` y PR a `main` | IE9 | `on: push [develop, main]` y `pull_request [develop, main]` | [Actions](https://github.com/Daniloko12/devops_007d_ols/actions/workflows/ci.yml) |
+| SonarQube en cada PR a `main` | IE8 | `gate-sonarcloud` (SonarQube Cloud) espera el Quality Gate | Comentario de SonarCloud en el PR |
+| Dependencias y secretos (Snyk, Dependabot, SonarQube) | IE8 | `gate-snyk`, `.github/dependabot.yml`, Gitleaks y secret scanning con push protection | Pestaña [Security](https://github.com/Daniloko12/devops_007d_ols/security) |
+| Interrumpir el despliegue ante problemas críticos | IE9 | Cada gate termina con exit 1; los jobs siguientes dependen de él (`needs`) | [Gates](#3-gates-de-calidad-y-seguridad) |
+| Despliegue continuo en Kubernetes (producción simulada) | IE10 | `despliegue-k8s`: kind, versión `stable` → versión nueva → verificación → promoción o rollback | Artefacto `evidencia-despliegue` |
+| Istio para redes y métricas de los servicios | IE12 | Sidecars con CNI, Ingress Gateway, `VirtualService`, `DestinationRule` (balanceo, circuit breaker), mTLS, métricas Envoy en Prometheus | Fila "Malla de servicios (Istio)" en Grafana |
+| AWS CloudWatch para métricas | IE12 | No se usa AWS por indicación del docente; las métricas, dashboards y alertas están en Prometheus y Grafana | Dashboard y `PrometheusRule` |
+| Pruebas de aceptación antes de producción | IE13 | `scripts/smoke-test.sh` (17 verificaciones) antes de promover a `stable` | Paso "Desplegar la nueva versión y ejecutar smoke tests" |
+| Políticas que requieran revisiones y aprobaciones para desplegar | IE13 | Ruleset (PR obligatorio con 5 checks) + entorno `produccion` con revisor obligatorio, solo desde `main` | [Rules](https://github.com/Daniloko12/devops_007d_ols/rules), [Deployments](https://github.com/Daniloko12/devops_007d_ols/deployments), control 10 del reporte de auditoría |
+
+**Temas de la presentación** y dónde mostrarlos:
+
+| Tema | Dónde |
+|---|---|
+| Flujos de trabajo DevOps | `docs/estrategia-ramas.md`, PR de la feature y del hotfix, `ci.yml`, [Actions](https://github.com/Daniloko12/devops_007d_ols/actions) |
+| Contenedores | `Dockerfile` (etapas), `scripts/pruebas-en-contenedor.sh`, GHCR y Docker Hub |
+| Escalabilidad y seguridad | `k8s/hpa.yaml`, `k8s/pdb.yaml`, `k8s/istio/destinationrule.yaml`, `scripts/demo-autoescalado.sh`; Trivy, Snyk, Gitleaks, PSS `restricted`, Secrets |
+| Orquestación | `k8s/`, job `despliegue-k8s`, rollback automático |
+| Monitoreo y logging | Grafana (filas HPA e Istio), Loki, `k8s/prometheusrule.yaml` (9 alertas), `historial.csv` |
+
+### Escalabilidad y seguridad en el despliegue
+
+| Parámetro | Configuración | Archivo |
+|---|---|---|
+| Autoescalado horizontal | HPA de 2 a 5 réplicas, CPU del contenedor `peliculas` al 70 % de su request; sube hasta 2 pods cada 30 s y baja 1 por minuto tras 2 min estable | `k8s/hpa.yaml` |
+| Métricas para el HPA | metrics-server (chart 3.14.0), resolución 15 s | `monitoring/metrics-server-values.yaml` |
+| Disponibilidad | PodDisruptionBudget `minAvailable: 1`; RollingUpdate `maxUnavailable: 0` | `k8s/pdb.yaml`, `k8s/deployment.yaml` |
+| Balanceo de carga | Service de Kubernetes + `DestinationRule` `LEAST_REQUEST` | `k8s/service.yaml`, `k8s/istio/destinationrule.yaml` |
+| Resiliencia | Outlier detection (5 errores 5xx seguidos → réplica fuera 30 s), límites de conexiones, timeout 10 s y reintentos solo ante fallas de conexión | `k8s/istio/` |
+| Cifrado entre servicios | mTLS automático de Istio (modo PERMISSIVE: Prometheus y el kubelet siguen leyendo en texto plano) | `k8s/istio/peerauthentication.yaml` |
+| Exposición mínima | El Ingress Gateway solo expone `/peliculas` y Swagger; `/actuator` queda interno | `k8s/istio/virtualservice.yaml` |
+| Pods | PSS `restricted`, sin root, sin capacidades, FS de solo lectura, seccomp `RuntimeDefault` (Istio con CNI, sin `NET_ADMIN`) | `k8s/namespace.yaml`, `k8s/deployment.yaml` |
+| Imagen y dependencias | Trivy `image` y `config`, Snyk, Gitleaks; `apk upgrade` en la imagen final en cada build | jobs `imagen-docker`, `gate-snyk`, `gate-auditoria`; `Dockerfile` |
+| Variables protegidas | Credenciales de MySQL aleatorias por ejecución (Secret), `SONAR_TOKEN`, `SNYK_TOKEN` y `DOCKERHUB_TOKEN` como secretos de Actions | `scripts/create-secrets.sh`, `ci.yml` |
+
+Demostración del autoescalado en el entorno local: `./scripts/demo-autoescalado.sh 180 4` genera
+carga desde dentro del clúster y muestra cada 15 s el uso de CPU y las réplicas del HPA.
+
+### Configuración inicial (una vez)
+
+1. **Docker Hub:** crear un token de acceso (Account settings → Personal access tokens, permiso
+   Read & Write) y en GitHub (Settings → Secrets and variables → Actions) crear la variable
+   `DOCKERHUB_USUARIO` y el secreto `DOCKERHUB_TOKEN`.
+2. **Entorno `produccion` y gobernanza:** `./scripts/configurar-repositorio.sh` crea el entorno con
+   revisor obligatorio (el usuario autenticado en `gh`, u otros con `REVISORES="usuario1 usuario2"`)
+   y la regla de desplegar solo desde `main`, además del ruleset y la seguridad del repositorio.
+
+### Justificación técnica (EFT)
+
+<!-- Redacción del equipo, sin apoyo de IA (pauta EFT). -->
+
+_Pendiente: redacción del equipo._
+
+### Conclusiones y reflexiones individuales (EFT)
+
+<!-- Cada integrante escribe su reflexión personal sin apoyo de IA: aprendizaje y contribución al proyecto. -->
+
+_Pendiente: redacción de cada integrante._
+
+### Declaración de uso de Inteligencia Artificial (EFT)
+
+<!-- Indicar qué herramientas de IA se usaron, para qué y cómo se validó el resultado; citar según https://bibliotecas.duoc.cl/ia -->
+
+_Pendiente: redacción del equipo._
 
 ---
 
@@ -19,15 +108,17 @@ cumple su umbral, y los jobs que dependen de él no se ejecutan.
 
 ```mermaid
 flowchart LR
-    PR["Pull Request / push"] --> T["gate-tests-cobertura<br/>Surefire + JaCoCo ≥ 80 %"]
+    PR["Pull Request / push"] --> C["convenciones-pr<br/>rama, destino y título (solo PR)"]
+    PR --> T["gate-tests-cobertura<br/>docker build --target pruebas<br/>JUnit + JaCoCo ≥ 80 % en el contenedor"]
     T --> S["gate-sonarcloud<br/>Quality Gate"]
     T --> K["gate-snyk<br/>0 high/critical"]
     T --> A["gate-auditoria<br/>Gitleaks + Trivy config"]
-    S --> I["imagen-docker<br/>build + Trivy image"]
+    S --> I["imagen-docker<br/>build + Trivy image<br/>→ GHCR y Docker Hub"]
     K --> I
     A --> I
     I --> D{"push a main o<br/>ejecución manual"}
-    D -->|sí| K8["despliegue-k8s<br/>kind: stable → nueva versión → smoke test"]
+    D -->|sí| AP["entorno produccion<br/>aprobación de un revisor"]
+    AP --> K8["despliegue-k8s<br/>kind + Istio: stable → nueva versión → smoke test"]
     K8 -->|verificaciones OK| P["promoción a :stable<br/>+ historial.csv"]
     K8 -->|falla| R["rollback a stable<br/>la versión no se promueve"]
     P --> RA["reporte-auditoria"]
@@ -39,9 +130,16 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph kind["Clúster kind 'ep3'"]
-        subgraph ns1["namespace peliculas · Pod Security Standards 'restricted'"]
-            APP["Deployment peliculas ×2<br/>/actuator/prometheus · logs JSON (ECS)"]
-            DB[("StatefulSet mysql-0<br/>+ sidecar mysqld-exporter")]
+        subgraph nsi["namespace istio-ingress"]
+            GW["Ingress Gateway<br/>(Envoy)"]
+        end
+        subgraph ns1["namespace peliculas · PSS 'restricted' · istio-injection"]
+            APP["Deployment peliculas<br/>HPA 2–5 réplicas · sidecar istio-proxy<br/>/actuator/prometheus · logs JSON (ECS)"]
+            DB[("StatefulSet mysql-0<br/>+ sidecar mysqld-exporter<br/>(fuera de la malla)")]
+        end
+        subgraph nss["namespaces istio-system y kube-system"]
+            ISTIOD["istiod + istio-cni"]
+            MS["metrics-server"]
         end
         subgraph ns2["namespace monitoring"]
             PROM["Prometheus<br/>+ PrometheusRule"]
@@ -51,8 +149,13 @@ flowchart TB
             PG["Pushgateway"]
         end
     end
+    USR["Cliente"] -->|"/peliculas"| GW
+    GW -->|"mTLS · LEAST_REQUEST"| APP
     APP --> DB
+    ISTIOD -.->|"config y certificados"| APP
+    MS -.->|"CPU para el HPA"| APP
     PROM -->|"ServiceMonitor 15 s"| APP
+    PROM -->|"PodMonitor Envoy"| GW
     PROM -->|"ServiceMonitor 30 s"| DB
     PROM --> PG
     ALLOY -->|"logs de los pods"| LOKI
@@ -65,22 +168,25 @@ flowchart TB
 
 | Etapa | Herramienta | Versión | Configuración |
 |---|---|---|---|
-| Build y pruebas | Maven, JUnit 5, Mockito, H2 | Maven 3.9 (wrapper), Java 21 | `peliculas/peliculas/peliculas/pom.xml` |
-| Cobertura | JaCoCo | 0.8.14 | `pom.xml` (`cobertura.minima` = 0.80) |
+| Build y pruebas | Maven, JUnit 5, Mockito, H2, ejecutados en el contenedor `maven:3.9.6-eclipse-temurin-21` | Maven 3.9, Java 21 | `pom.xml`, `Dockerfile` (etapa `pruebas`) |
+| Cobertura | JaCoCo | 0.8.16 | `pom.xml` (`cobertura.minima` = 0.80) |
 | SAST | SonarCloud (scanner Maven) | — | `pom.xml` (`sonar.*`), job `gate-sonarcloud` |
 | SCA | Snyk CLI | 1.x | `.snyk`, job `gate-snyk` |
 | Secretos | Gitleaks + secret scanning / push protection de GitHub | 8.30.1 | job `gate-auditoria` |
 | Configuración IaC | Trivy `config` | 0.69.3 | `.trivyignore.yaml`, job `gate-auditoria` |
 | Imagen | Docker multi-stage + Trivy `image` | Trivy 0.69.3 | `Dockerfile`, job `imagen-docker` |
-| Registro | GitHub Container Registry | — | `ghcr.io/daniloko12/devops_007d_ols` |
+| Registro | GitHub Container Registry (despliegue) y Docker Hub | — | `ghcr.io/daniloko12/devops_007d_ols`, `docker.io/<DOCKERHUB_USUARIO>/peliculas` |
 | Orquestación | Kubernetes (kind) + Kustomize | — | `k8s/`, `monitoring/kind-config.yaml` |
+| Autoescalado | HorizontalPodAutoscaler + metrics-server | chart 3.14.0 | `k8s/hpa.yaml`, `monitoring/metrics-server-values.yaml` |
+| Malla de servicios | Istio (sidecar + CNI, Ingress Gateway) | 1.32.1 | `k8s/istio/`, `scripts/install-istio.sh`, `monitoring/istio*-values.yaml` |
+| Aprobación de despliegues | GitHub Environment `produccion` | — | `ci.yml` (`environment`), `scripts/configurar-repositorio.sh` |
 | Métricas | Spring Boot Actuator + Micrometer + Prometheus | kube-prometheus-stack 93.6.0 | `application.properties`, `k8s/servicemonitor.yaml` |
 | Logs | Logs estructurados ECS + Alloy + Loki | Loki 21.4.2 · Alloy 1.16.0 (charts) | `application-k8s.properties`, `monitoring/alloy-values.yaml` |
 | Trazas | Micrometer Tracing (Brave) | — | `traceId`/`spanId` en cada log |
 | Alertas | PrometheusRule | — | `k8s/prometheusrule.yaml` |
 | Dashboards | Grafana (provisionado por sidecar) | — | `k8s/dashboards/peliculas-overview.json` |
 | Métricas del pipeline | Pushgateway + `historial.csv` | Pushgateway 3.11.2 (chart) | `scripts/metricas-ci.py`, rama `metrics-history` |
-| Gobernanza | Ruleset de GitHub, Dependabot | — | `.github/rulesets/proteccion-ramas.json`, `.github/dependabot.yml` |
+| Gobernanza | Ruleset de GitHub, Dependabot, convenciones de ramas y commits | — | `.github/rulesets/proteccion-ramas.json`, `.github/dependabot.yml`, `docs/estrategia-ramas.md` |
 
 Las versiones de los charts de Helm están fijadas en `monitoring/versions.env` y la imagen de MySQL
 por digest en `k8s/mysql.yaml`, para que el PC y el pipeline instalen exactamente lo mismo.
@@ -89,14 +195,14 @@ por digest en `k8s/mysql.yaml`, para que el PC y el pipeline instalen exactament
 
 | # | Gate (job) | Umbral | Si no se cumple |
 |---|---|---|---|
-| 1 | `gate-tests-cobertura` | 0 tests fallidos | Exit 1, no corre ningún job posterior |
-| 2 | `gate-tests-cobertura` (JaCoCo) | Líneas y ramas ≥ 80 % | Exit 1, no corre ningún job posterior |
+| 1 | `gate-tests-cobertura` (dentro del contenedor) | 0 tests fallidos | Exit 1, no corre ningún job posterior |
+| 2 | `gate-tests-cobertura` (JaCoCo, dentro del contenedor) | Líneas y ramas ≥ 80 % | Exit 1, no corre ningún job posterior |
 | 3 | `gate-sonarcloud` | Quality Gate aprobado (`sonar.qualitygate.wait=true`) | Exit 1, no se construye la imagen |
 | 4 | `gate-snyk` | 0 vulnerabilidades high/critical | Exit 1 (o 2 si el escáner falla), no se construye la imagen |
 | 5 | `gate-auditoria` (Gitleaks) | 0 secretos en los commits del cambio | Exit 1, no se construye la imagen |
 | 6 | `gate-auditoria` (Trivy config) | 0 HIGH/CRITICAL en Dockerfile y manifiestos | Exit 1, no se construye la imagen |
 | 7 | `imagen-docker` (Trivy image) | 0 HIGH/CRITICAL con corrección disponible | Exit 1, la imagen no se publica |
-| 8 | `despliegue-k8s` (`smoke-test.sh`) | Rollout completo y 10 verificaciones | Rollback a `stable`, la versión no se promueve, exit 1 |
+| 8 | `despliegue-k8s` (`smoke-test.sh`) | Aprobación del entorno `produccion`, rollout completo y 17 verificaciones | Sin aprobación no se despliega; si falla: rollback a `stable`, la versión no se promueve, exit 1 |
 
 - El plan Free de SonarCloud solo analiza `main` y los PR hacia `main`; en `develop` el gate se informa como "no aplica".
 - Los resultados de Snyk, Gitleaks y Trivy se publican en la pestaña **Security** (SARIF).
@@ -112,22 +218,26 @@ verifica en cada ejecución que la protección siga activa (control 9 del report
 
 | Recurso | Archivo | Configuración relevante |
 |---|---|---|
-| Namespace | `k8s/namespace.yaml` | Pod Security Standards `restricted` (enforce, warn, audit) |
-| App | `k8s/deployment.yaml` | 2 réplicas, RollingUpdate `maxUnavailable: 0` / `maxSurge: 1`, `progressDeadlineSeconds: 180`, startup/liveness/readiness en `/actuator/health/*`, usuario no root, sistema de archivos de solo lectura, requests 250m/384Mi, límites 1 CPU/768Mi |
+| Namespace | `k8s/namespace.yaml` | Pod Security Standards `restricted` (enforce, warn, audit), `istio-injection: enabled` |
+| App | `k8s/deployment.yaml` | Réplicas controladas por el HPA (2 a 5), RollingUpdate `maxUnavailable: 0` / `maxSurge: 1`, `progressDeadlineSeconds: 180`, startup/liveness/readiness en `/actuator/health/*`, usuario no root, sistema de archivos de solo lectura, requests 250m/384Mi, límites 1 CPU/768Mi |
 | Base de datos | `k8s/mysql.yaml` | StatefulSet con PVC de 1 Gi, usuario `mysql` (UID 999), credenciales desde el Secret `mysql-credentials`, sidecar `mysqld-exporter` con usuario de solo lectura |
 | Métricas | `k8s/servicemonitor.yaml` | App cada 15 s, MySQL cada 30 s |
-| Alertas | `k8s/prometheusrule.yaml` | 8 reglas (sección 6) |
+| Autoescalado | `k8s/hpa.yaml`, `k8s/pdb.yaml` | HPA 2–5 réplicas por CPU (70 % del request), PDB `minAvailable: 1` |
+| Malla de servicios | `k8s/istio/` | Gateway, VirtualService (solo `/peliculas` y Swagger), DestinationRule (LEAST_REQUEST, circuit breaker, outlier detection), PeerAuthentication, PodMonitor de Envoy |
+| Alertas | `k8s/prometheusrule.yaml` | 9 reglas (sección 6) |
 | Dashboard | `k8s/dashboards/` | ConfigMap con la etiqueta `grafana_dashboard: "1"` |
 | Configuración | `k8s/kustomization.yaml` | ConfigMaps generados con hash (un cambio de configuración reinicia los pods) |
 
 **Secuencia de despliegue en el pipeline** (`despliegue-k8s`, solo en push a `main` o ejecución manual):
 
-1. Crea el clúster kind e instala el stack de monitoreo (`install-monitoring.sh`).
+0. Espera la aprobación de un revisor del entorno `produccion` (solo se permite desde `main`).
+1. Crea el clúster kind, instala el stack de monitoreo y metrics-server (`install-monitoring.sh`) e Istio (`install-istio.sh`).
 2. Crea credenciales aleatorias para la base de datos (`create-secrets.sh`); nunca aparecen en los logs.
 3. Despliega la imagen `stable` vigente (`desplegar.sh`), que representa la versión en producción.
-4. Despliega la imagen nueva `sha-<commit>` y ejecuta `smoke-test.sh`:
-   códigos HTTP 200/404/400 (incluida la búsqueda por título), métrica `app_build_version`, réplicas leídas por Prometheus,
-   `mysql_up`, Pushgateway y líneas de log en Loki.
+4. Despliega la imagen nueva `sha-<commit>` y ejecuta `smoke-test.sh` (17 verificaciones):
+   códigos HTTP 200/404/400 (incluidas la búsqueda por título y el filtro por género), métrica `app_build_version`,
+   réplicas leídas por Prometheus, `mysql_up`, Pushgateway, líneas de log en Loki, HPA con métricas de CPU,
+   sidecar de Istio, API por el Ingress Gateway, `/actuator` no expuesto y métricas de Istio en Prometheus.
 5. Si todo pasa: promueve la imagen a `:stable`, envía las métricas al Pushgateway y agrega una fila a `historial.csv`.
 6. Si algo falla: `kubectl rollout undo` vuelve a `stable`, se verifica de nuevo y la versión no se promueve.
 
@@ -145,6 +255,9 @@ datos inexistente para comprobar el rollback.
 | Versión desplegada | Gauge `app_build_version{version, commit}` | Prometheus | Panel "Versión en producción" |
 | Base de datos | `mysqld-exporter` (`mysql_up`, conexiones, consultas) | Prometheus | Paneles "Base de datos MySQL" y "MySQL: …" |
 | Logs | JSON ECS por consola (perfil `k8s`), con `traceId`/`spanId` | Alloy → Loki | Fila "Logs (Loki)", filtro por `traceId` o texto |
+| Tráfico de la malla | Sidecars Envoy de Istio (`istio_requests_total`, `istio_request_duration_milliseconds`) | Prometheus (PodMonitor) | Fila "Malla de servicios (Istio)" |
+| Logs de acceso de red | Envoy (JSON por la salida del contenedor `istio-proxy`) | Alloy → Loki | Explore en Grafana: `{namespace="peliculas", container="istio-proxy"}` |
+| Autoescalado | kube-state-metrics (`kube_horizontalpodautoscaler_*`) y cAdvisor | Prometheus | Fila "Escalabilidad: autoescalado (HPA)" |
 | Pipeline | `scripts/metricas-ci.py` (`ci_*`) | Pushgateway → Prometheus | Fila "CI/CD" |
 | Historial del pipeline | `scripts/registrar-historial.sh` | `historial.csv` en la rama `metrics-history` | GitHub o cualquier planilla |
 
@@ -155,6 +268,8 @@ datos inexistente para comprobar el rollback.
 | Disponibilidad y versión desplegada | Réplicas respondiendo, disponibilidad en el rango, MySQL, alertas activas, versión en producción |
 | Tráfico y errores HTTP | Peticiones/s por endpoint, respuestas por código, tasa de error 5xx y 4xx, latencia p50/p95/p99, operaciones de negocio |
 | Recursos: CPU y memoria | CPU y memoria por pod vs. límite, heap de la JVM, reinicios, conexiones y consultas de MySQL |
+| Escalabilidad: autoescalado (HPA) | Réplicas actuales, deseadas, mínimo y máximo; CPU por pod vs. objetivo del HPA |
+| Malla de servicios (Istio) | Peticiones/s por código y origen, latencia p50/p95 medida por Envoy, % de tráfico con mTLS, tasa de error 5xx |
 | CI/CD: métricas del pipeline | Cobertura de líneas y ramas, tests ejecutados/fallidos, duración del build, tiempo de despliegue, vulnerabilidades high/critical, última ejecución |
 | Logs (Loki) | Líneas por nivel, errores y advertencias, búsqueda libre |
 
@@ -183,13 +298,16 @@ métricas del último `mvnw clean verify` al Pushgateway para verlas en la fila 
 | Reinicios de contenedores | > 2 en 15 min | Alerta `PeliculasReiniciosFrecuentes` (warning) | PrometheusRule |
 | Memoria del pod / límite | > 90 % durante 5 min | Alerta `PeliculasMemoriaCercaDelLimite` (warning) | PrometheusRule |
 | CPU del pod / límite | > 80 % durante 10 min | Alerta `PeliculasCPUCercaDelLimite` (warning) | PrometheusRule |
+| CPU del contenedor / request | > 70 % en promedio | El HPA agrega réplicas (hasta 5); bajo el objetivo las retira | `k8s/hpa.yaml` |
+| Réplicas del HPA en el máximo | Durante 10 min | Alerta `PeliculasAutoescaladoEnElMaximo` (warning) | PrometheusRule |
+| Errores 5xx de una réplica | 5 seguidos | Istio la saca del balanceo por 30 s (outlier detection) | `k8s/istio/destinationrule.yaml` |
 | Liveness / readiness | Falla de la probe | Kubernetes reinicia el contenedor / lo saca del Service | `k8s/deployment.yaml` |
 
 Las alertas activas se ven en Prometheus (`/alerts`) y en el panel "Alertas activas" del dashboard.
 
 ### 7. Ejecución local
 
-**Requisitos:** Docker, kind, kubectl, Helm, OpenSSL, Python 3 y curl. Para las pruebas: Java 21
+**Requisitos:** Docker, kind, kubectl, Helm, OpenSSL, Python 3 y curl (unos 8 GB de RAM libres para Docker). Para las pruebas: Java 21
 (el proyecto incluye Maven Wrapper).
 
 ```bash
@@ -199,11 +317,18 @@ Las alertas activas se ven en Prometheus (`/alerts`) y en el panel "Alertas acti
 # Accesos (dejar corriendo en otra terminal)
 ./scripts/port-forward.sh
 #   App (Swagger): http://localhost:8080/swagger-ui.html
+#   App por Istio: http://localhost:8081/peliculas   (Ingress Gateway)
 #   Grafana:       http://localhost:3000   (usuario admin, la clave la imprime el script)
 #   Prometheus:    http://localhost:9090/targets   ·   alertas: /alerts
 
-# Tráfico de prueba para poblar el dashboard (200, 201, 204, 400 y 404)
+# Tráfico de prueba para poblar el dashboard (200, 201, 204, 400 y 404), por el Ingress Gateway
 ./scripts/generar-trafico.sh 120
+
+# Pruebas y cobertura dentro de un contenedor (igual que el gate 1 del pipeline)
+./scripts/pruebas-en-contenedor.sh
+
+# Demostración del autoescalado: carga durante 180 s con 4 generadores
+./scripts/demo-autoescalado.sh 180 4
 
 # Pruebas + cobertura, y envío de esas métricas a la fila CI/CD del dashboard
 (cd peliculas/peliculas/peliculas && ./mvnw clean verify)
@@ -222,7 +347,9 @@ Con Docker Compose (sin Kubernetes ni monitoreo), desde la raíz del repositorio
 |---|---|
 | Ejecuciones del pipeline y reporte de auditoría de cada una | [Actions](https://github.com/Daniloko12/devops_007d_ols/actions/workflows/ci.yml) (resumen del run y artefacto `reporte-auditoria-<n>`) |
 | Estado del clúster, logs y `rollout history` de cada despliegue | Artefacto `evidencia-despliegue` de cada run |
-| Imágenes publicadas y versión en producción | [GHCR](https://github.com/Daniloko12/devops_007d_ols/pkgs/container/devops_007d_ols) (tags `sha-<commit>` y `stable`) |
+| Imágenes publicadas y versión en producción | [GHCR](https://github.com/Daniloko12/devops_007d_ols/pkgs/container/devops_007d_ols) (tags `sha-<commit>` y `stable`) y Docker Hub (`<DOCKERHUB_USUARIO>/peliculas`) |
+| Aprobaciones de despliegue | [Deployments](https://github.com/Daniloko12/devops_007d_ols/deployments) (entorno `produccion`) |
+| Flujo de ramas (feature y hotfix) | [Pull requests](https://github.com/Daniloko12/devops_007d_ols/pulls?q=is%3Apr) · [docs/estrategia-ramas.md](docs/estrategia-ramas.md) |
 | Historial de métricas del pipeline | [`historial.csv`](https://github.com/Daniloko12/devops_007d_ols/blob/metrics-history/historial.csv) |
 | Hallazgos de seguridad | Pestaña [Security](https://github.com/Daniloko12/devops_007d_ols/security) |
 | Análisis estático | [SonarCloud](https://sonarcloud.io/project/overview?id=Daniloko12_devops_007d_ols2) |
@@ -238,12 +365,15 @@ Con Docker Compose (sin Kubernetes ni monitoreo), desde la raíz del repositorio
   dependabot.yml                   actualizaciones de dependencias, acciones e imágenes
   pull_request_template.md         checklist de cada PR
 peliculas/peliculas/peliculas/     microservicio Spring Boot (código, pruebas, pom.xml)
-Dockerfile                         imagen multi-stage, usuario no root
+Dockerfile                         multi-stage: pruebas en contenedor + imagen final no root
 docker-compose.yml · .env.example  ejecución con Docker Compose (sin Kubernetes)
-k8s/                               manifiestos de Kubernetes (Kustomize), alertas y dashboard
-monitoring/                        clúster kind y valores de Helm del stack de monitoreo
+k8s/                               manifiestos de Kubernetes (Kustomize), HPA, PDB, alertas y dashboard
+k8s/istio/                         Gateway, VirtualService, DestinationRule, mTLS y métricas de Istio
+monitoring/                        clúster kind, versiones fijadas y valores de Helm (monitoreo, metrics-server, Istio)
 scripts/                           entorno local, despliegue, verificación, métricas y auditoría
 docs/cumplimiento.md               matriz de cumplimiento y registro de excepciones
+docs/estrategia-ramas.md           ramas, commits, Pull Requests y versionado
+CONTRIBUTING.md                    resumen de las reglas de trabajo
 SECURITY.md                        política de seguridad
 .snyk · .trivyignore.yaml          excepciones documentadas con vencimiento
 ```
