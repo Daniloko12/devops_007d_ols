@@ -162,10 +162,3 @@ Fuentes: V. Driessen, [A successful Git branching model](https://nvie.com/posts/
 GitHub Docs, [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow) ·
 [trunkbaseddevelopment.com](https://trunkbaseddevelopment.com/) ·
 GitLab, [What is GitLab Flow?](https://about.gitlab.com/topics/version-control/what-is-gitlab-flow/)
-
-## 10. Elección del modelo para este proyecto
-
-<!-- Redacción del equipo, sin apoyo de IA (pauta EFT: las justificaciones técnicas deben ser propias).
-     Explicar por qué se eligió este modelo frente a los de la sección 9. -->
-
-_Pendiente: redacción del equipo._
