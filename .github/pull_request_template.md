@@ -2,6 +2,14 @@
 
 <!-- Qué cambia y por qué. Si existe un issue relacionado, enlázalo (Closes #N). -->
 
+## Rama y destino
+
+<!-- Convención en docs/estrategia-ramas.md. El job convenciones-pr lo revisa. -->
+
+- [ ] `feature/*`, `fix/*`, `docs/*`, `chore/*`, `ci/*` → `develop`
+- [ ] `hotfix/*` → `main` (y después otro PR de la misma rama → `develop`)
+- [ ] Release `develop` → `main`
+
 ## Tipo de cambio
 
 - [ ] Corrección (`fix`)
@@ -12,7 +20,7 @@
 
 ## Verificación local
 
-- [ ] `./mvnw clean verify` termina en `BUILD SUCCESS` (tests en verde y cobertura ≥ 80 % de líneas y ramas)
+- [ ] `./scripts/pruebas-en-contenedor.sh` termina en "Pruebas y cobertura OK" (tests en verde y cobertura ≥ 80 % de líneas y ramas, dentro del contenedor)
 - [ ] Si cambia `k8s/`, `monitoring/` o `scripts/`: `./scripts/local-up.sh` termina con "todas las verificaciones pasaron"
 
 ## Seguridad y cumplimiento
@@ -27,7 +35,7 @@ El PR no se puede integrar si alguno falla:
 
 | Check | Exige |
 |---|---|
-| `gate-tests-cobertura` | 0 tests fallidos y cobertura ≥ 80 % (JaCoCo) |
+| `gate-tests-cobertura` | 0 tests fallidos y cobertura ≥ 80 % (JaCoCo), ejecutados dentro del contenedor |
 | `gate-sonarcloud` | Quality Gate de SonarCloud aprobado (se exige en PR hacia `main`) |
 | `gate-snyk` | 0 vulnerabilidades high/critical en dependencias |
 | `gate-auditoria` | 0 secretos (Gitleaks) y 0 configuraciones HIGH/CRITICAL (Trivy config) |
