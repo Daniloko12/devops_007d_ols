@@ -47,6 +47,62 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # Convenciones del repositorio en cada PR (docs/estrategia-ramas.md):
+  # nombre de la rama, destino permitido según el tipo de rama y título en
+  # Conventional Commits. Los valores llegan por variables de entorno (no se
+  # interpolan en el script) para evitar inyección de comandos desde el título.
+  # ---------------------------------------------------------------------------
+  convenciones-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Revisar rama, destino y título del PR
+        env:
+          RAMA: ${{ github.head_ref }}
+          DESTINO: ${{ github.base_ref }}
+          TITULO: ${{ github.event.pull_request.title }}
+          AUTOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          patron_rama='^(feature|hotfix|fix|docs|chore|ci|refactor|test|release)/[a-z0-9][a-z0-9._-]*$'
+          patron_titulo='^(feat|fix|docs|ci|chore|refactor|test|build|perf|revert|release)(\([a-z0-9-]+\))?!?: .+'
+          errores=0
+
+          case "$RAMA" in
+            main|develop|dependabot/*) ;;
+            *)
+              if [[ ! "$RAMA" =~ $patron_rama ]]; then
+                echo "::error::La rama '$RAMA' no sigue el formato <tipo>/<descripcion-en-minusculas>"
+                errores=1
+              fi ;;
+          esac
+
+          case "$RAMA" in
+            hotfix/*)            permitido="main develop" ;;
+            develop|release/*)   permitido="main" ;;
+            main)                permitido="develop" ;;
+            *)                   permitido="develop" ;;
+          esac
+          if [[ " $permitido " != *" $DESTINO "* ]]; then
+            echo "::error::La rama '$RAMA' no debe integrarse en '$DESTINO' (destino permitido: $permitido)"
+            errores=1
+          fi
+
+          if [[ "$AUTOR" != "dependabot[bot]" && ! "$TITULO" =~ $patron_titulo ]]; then
+            echo "::error::El título del PR no sigue Conventional Commits: <tipo>(<alcance>): <descripción>"
+            errores=1
+          fi
+
+          {
+            echo "### Convenciones del PR"
+            echo "| Regla | Valor | Resultado |"
+            echo "|---|---|---|"
+            echo "| Rama → destino | \`$RAMA\` → \`$DESTINO\` | $([[ $errores == 0 ]] && echo '✅' || echo 'revisar') |"
+            echo "| Título | $TITULO | $([[ "$TITULO" =~ $patron_titulo || "$AUTOR" == "dependabot[bot]" ]] && echo '✅' || echo '❌') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$errores"
+
+  # ---------------------------------------------------------------------------
   # GATE 1: pruebas y cobertura mínima (JaCoCo) ejecutadas dentro de un contenedor
   # ---------------------------------------------------------------------------
   gate-tests-cobertura:
