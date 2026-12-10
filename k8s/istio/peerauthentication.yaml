@@ -1,0 +1,13 @@
+# mTLS en el namespace peliculas.
+# PERMISSIVE: el tráfico entre pods de la malla (Ingress Gateway -> peliculas) viaja
+# cifrado con mTLS automáticamente, y se aceptan también conexiones en texto plano
+# de componentes que no están en la malla: Prometheus (scrape de /actuator/prometheus)
+# y el kubelet. Con STRICT, Prometheus dejaría de poder leer las métricas de la app.
+# El porcentaje de tráfico cifrado se ve en Grafana (fila "Malla de servicios").
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+spec:
+  mtls:
+    mode: PERMISSIVE

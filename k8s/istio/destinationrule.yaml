@@ -1,0 +1,26 @@
+# Política de tráfico hacia las réplicas de peliculas:
+# - Balanceo LEAST_REQUEST: cada petición va a la réplica con menos peticiones en curso
+#   (útil cuando el HPA agrega réplicas nuevas que aún están "frías").
+# - Límites de conexiones y peticiones pendientes (circuit breaker).
+# - Outlier detection: una réplica con 5 errores 5xx seguidos se saca del balanceo
+#   por 30 s (como máximo la mitad de las réplicas).
+# Sin bloque "tls": Istio usa mTLS automático entre pods de la malla.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: peliculas
+spec:
+  host: peliculas.peliculas.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 100
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
