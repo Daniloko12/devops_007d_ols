@@ -18,8 +18,13 @@ LABEL org.opencontainers.image.title="peliculas" \
       org.opencontainers.image.source="https://github.com/Daniloko12/devops_007d_ols" \
       org.opencontainers.image.revision="${GIT_COMMIT}"
 
+# Parches de seguridad del sistema base: instala las versiones corregidas de los paquetes
+# de Alpine (OpenSSL, BusyBox, SQLite, ...) aunque la imagen eclipse-temurin todavía no se
+# haya reconstruido con ellas. Va después de ARG GIT_COMMIT: Docker usa el ARG como variable
+# de entorno de este RUN, así que se vuelve a ejecutar en cada commit (no queda en caché).
 # Usuario sin privilegios con UID numérico (Kubernetes puede verificar runAsNonRoot)
-RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
+RUN apk upgrade --no-cache \
+    && addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
 WORKDIR /app
 COPY --from=builder --chown=10001:10001 /app/target/*.jar app.jar
 USER 10001
