@@ -61,7 +61,7 @@ malla de servicios Istio y aprobación obligatoria para desplegar a producción.
 | Disponibilidad | PodDisruptionBudget `minAvailable: 1`; RollingUpdate `maxUnavailable: 0` | `k8s/pdb.yaml`, `k8s/deployment.yaml` |
 | Balanceo de carga | Service de Kubernetes + `DestinationRule` `LEAST_REQUEST` | `k8s/service.yaml`, `k8s/istio/destinationrule.yaml` |
 | Resiliencia | Outlier detection (5 errores 5xx seguidos → réplica fuera 30 s), límites de conexiones, timeout 10 s y reintentos solo ante fallas de conexión | `k8s/istio/` |
-| Cifrado entre servicios | mTLS automático de Istio (modo PERMISSIVE: Prometheus y el kubelet siguen leyendo en texto plano) | `k8s/istio/peerauthentication.yaml` |
+| Cifrado entre servicios | mTLS automático de Istio (modo PERMISSIVE: Prometheus, que está fuera de la malla, sigue leyendo las métricas en texto plano; las probes del kubelet pasan por el agente del sidecar) | `k8s/istio/peerauthentication.yaml` |
 | Exposición mínima | El Ingress Gateway solo expone `/peliculas` y Swagger; `/actuator` queda interno | `k8s/istio/virtualservice.yaml` |
 | Pods | PSS `restricted`, sin root, sin capacidades, FS de solo lectura, seccomp `RuntimeDefault` (Istio con CNI, sin `NET_ADMIN`) | `k8s/namespace.yaml`, `k8s/deployment.yaml` |
 | Imagen y dependencias | Trivy `image` y `config`, Snyk, Gitleaks; `apk upgrade` en la imagen final en cada build | jobs `imagen-docker`, `gate-snyk`, `gate-auditoria`; `Dockerfile` |
@@ -81,21 +81,56 @@ carga desde dentro del clúster y muestra cada 15 s el uso de CPU y las réplica
 
 ### Justificación técnica (EFT)
 
-<!-- Redacción del equipo, sin apoyo de IA (pauta EFT). -->
 
-_Pendiente: redacción del equipo._
+Sobre la base de la EP3, cada cambio de esta entrega responde a un problema concreto.
+
+**Pruebas dentro del contenedor.** Antes las pruebas corrían directo en el runner de GitHub Actions, con el JDK y el Maven que tuviera instalados esa máquina, mientras la imagen se construía por separado. Que pasaran ahí no aseguraba que el código se comportara igual en la imagen. Ahora las pruebas son una etapa del `Dockerfile`, sobre la imagen fijada `maven:3.9.6-eclipse-temurin-21`, así que corren igual en mi PC (`scripts/pruebas-en-contenedor.sh`) y en el pipeline. Si una prueba falla o la cobertura baja del 80 %, no se construye ni se publica nada en Docker Hub.
+
+**Autoescalado (HPA).** En la EP3 el Deployment tenía 2 réplicas fijas. Ante un pico de carga esas dos réplicas se saturan de CPU, la latencia sube y nada agrega capacidad. Con el HPA el servicio crece de 2 a 5 réplicas cuando la CPU supera el 70 % del request, y vuelve a bajar cuando la carga se normaliza. La bajada es más lenta que la subida (1 pod por minuto tras 2 minutos estable) para no estar creando y borrando pods a cada rato. El PodDisruptionBudget (`minAvailable: 1`) y `maxUnavailable: 0` evitan que las interrupciones planificadas, como una actualización o el mantenimiento de un nodo, dejen el servicio sin réplicas. Ante una caída imprevista de un pod o de un nodo no actúan; en ese caso ayuda que el HPA mantenga un mínimo de 2 réplicas.
+
+**Istio.** La malla agrega balanceo por menor cantidad de peticiones (`LEAST_REQUEST`), saca del balanceo a una réplica que devuelve 5 errores 5xx seguidos y cifra el tráfico entre pods con mTLS, sin tocar el código Java. El Ingress Gateway expone solo `/peliculas` y Swagger porque `/actuator` entrega información interna del servicio (salud, métricas, versión) que solo necesita Prometheus dentro del clúster; publicarlo le daría a cualquiera un mapa de la aplicación. mTLS quedó en modo PERMISSIVE porque Prometheus está fuera de la malla y lee las métricas en texto plano. Las probes del kubelet no lo impiden: Istio las redirige al agente del sidecar (puerto 15020), que no pasa por mTLS. Istio se instaló con CNI porque, sin él, el init container `istio-init` necesita `NET_ADMIN` y `NET_RAW` para configurar las reglas de red del pod, y eso no cumple PSS `restricted`. Con CNI esa configuración la hace el nodo y el namespace se mantiene en `restricted`.
+
+**Aprobación en `produccion`.** En este repositorio cada merge a `main` dispara un despliegue. Los gates revisan pruebas, calidad y vulnerabilidades, pero no deciden si el cambio es el que se quiere liberar ni si es el momento de hacerlo. Con el entorno `produccion`, el pipeline se detiene antes de desplegar hasta que un revisor lo aprueba, y solo se permite desde `main`. Junto con el ruleset (PR obligatorio con 5 checks), ningún cambio llega a producción sin que lo revise una persona.
+
+**Docker Hub.** La imagen se publica ahí solo si pasaron las pruebas, los gates y Trivy. Trivy bloquea las vulnerabilidades altas o críticas que ya tienen corrección (`--ignore-unfixed`). Las de severidad baja o media, o las que todavía no tienen parche, no detienen la publicación.
 
 ### Conclusiones y reflexiones individuales (EFT)
 
-<!-- Cada integrante escribe su reflexión personal sin apoyo de IA: aprendizaje y contribución al proyecto. -->
 
-_Pendiente: redacción de cada integrante._
+#### Conclusiones
+
+_Pendiente: redacción del equipo._
+
+#### Reflexión individual
+
+Lo que más me enseñó esta etapa fue que muchas fallas del pipeline no venían de mi código. El gate de SonarCloud empezó a fallar porque el token había vencido, y lo resolví generando uno nuevo y actualizando el secreto `SONAR_TOKEN`. Después un job falló con un error 429 de Maven Central, que es un límite de solicitudes del repositorio de dependencias. Y Trivy bloqueó una imagen que antes había pasado, porque se habían publicado vulnerabilidades nuevas de Alpine. En los tres casos aprendí a leer el log completo antes de cambiar cualquier cosa.
+
+Lo de Trivy me cambió la forma de ver la seguridad: una imagen que hoy está limpia puede dejar de estarlo mañana aunque nadie toque el código. Por eso tiene sentido escanear en cada build y tener listo el flujo de hotfix.
+
+También me marcó aprobar mi primer despliegue con revisión obligatoria. El pipeline se detuvo esperando mi aprobación, y antes de darla tuve que revisar los resultados y qué versión iba a salir. Ahí entendí que la automatización no reemplaza la responsabilidad de quien libera una versión.
+
+
 
 ### Declaración de uso de Inteligencia Artificial (EFT)
 
-<!-- Indicar qué herramientas de IA se usaron, para qué y cómo se validó el resultado; citar según https://bibliotecas.duoc.cl/ia -->
+En esta entrega usé Claude Opus 5.5 (Anthropic) como asistente de desarrollo.
 
-_Pendiente: redacción del equipo._
+**Qué generó la IA:**
+- Código y pruebas del filtro por género (`GET /peliculas/genero/{genero}`) y de los dos hotfix (validación del largo de campos y `apk upgrade` en la imagen final), incluido el diagnóstico del bloqueo de Trivy.
+- Etapas del `Dockerfile` (pruebas dentro del contenedor) y cambios al pipeline (`ci.yml`): publicación en Docker Hub, job `convenciones-pr` y entorno `produccion`.
+- Manifiestos y scripts de Kubernetes: HPA, PodDisruptionBudget, metrics-server, Istio (Gateway, VirtualService, DestinationRule, PeerAuthentication, PodMonitor), paneles nuevos de Grafana y verificaciones del smoke test.
+- Documentación técnica: `docs/estrategia-ramas.md` (excepto la sección 10), `CONTRIBUTING.md`, la sección EFT del README (excepto la justificación técnica, las conclusiones y la reflexión) y la matriz de cumplimiento.
+- Mensajes de commit y descripciones de los Pull Requests.
+
+**Qué hice yo:** apliqué cada cambio con su rama y su Pull Request (#60 a #70), revisé los resultados del pipeline, renové el token de SonarCloud, configuré Docker Hub y el entorno `produccion`, y aprobé el despliegue a producción.
+
+**Cómo se validó:** con los checks de cada Pull Request (pruebas y cobertura ≥ 80 % dentro del contenedor, SonarCloud, Snyk, Gitleaks y Trivy), un despliegue de prueba desde `develop` en GitHub Actions (17 de 17 verificaciones) y el release aprobado en `produccion` (40 pruebas, 100 % de cobertura y 0 vulnerabilidades altas, registrado en `historial.csv`).
+
+**Sin IA:** la justificación técnica, las conclusiones, la reflexión individual y la elección del modelo de ramas (sección 10 de `docs/estrategia-ramas.md`). La IA solo revisó su exactitud técnica.
+
+La redacción de esta declaración también la propuso la IA, a partir de lo realizado, y yo la revisé.
+
+**Referencia:** Anthropic. (2026). *Claude Opus 5.5* (versión del 10 de diciembre) [Modelo de lenguaje de gran tamaño]. https://claude.ai
 
 ---
 
