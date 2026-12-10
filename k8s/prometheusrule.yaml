@@ -96,3 +96,14 @@ spec:
           annotations:
             summary: "Un pod de peliculas usa más del 80 % de su límite de CPU"
             description: "Pod {{ $labels.pod }}: {{ $value | humanizePercentage }} del límite."
+        - alert: PeliculasAutoescaladoEnElMaximo
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{namespace="peliculas"}
+              >= on (namespace, horizontalpodautoscaler)
+            kube_horizontalpodautoscaler_spec_max_replicas{namespace="peliculas"}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "El autoescalado lleva 10 minutos en el máximo de réplicas"
+            description: "HPA {{ $labels.horizontalpodautoscaler }} en {{ $value }} réplicas: la carga supera la capacidad máxima configurada."

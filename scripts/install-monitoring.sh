@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Instala (o actualiza) el stack de observabilidad en el namespace "monitoring":
-#   kube-prometheus-stack (Prometheus + Grafana), Loki, Alloy y Pushgateway.
+#   kube-prometheus-stack (Prometheus + Grafana), Loki, Alloy y Pushgateway,
+# y metrics-server en kube-system (métricas de CPU/memoria para el autoescalado HPA).
 # Es idempotente (se puede ejecutar varias veces). Lo usan local-up.sh y el pipeline.
 set -euo pipefail
 
@@ -18,6 +19,7 @@ echo "==> Repositorios de Helm"
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null
 helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev/null
 helm repo add grafana-community https://grafana-community.github.io/helm-charts --force-update >/dev/null
+helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update >/dev/null
 helm repo update >/dev/null
 
 kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
@@ -63,8 +65,17 @@ helm upgrade --install pushgateway prometheus-community/prometheus-pushgateway \
   $(version_de "$PUSHGATEWAY_CHART_VERSION") \
   --wait --timeout 5m
 
+echo "==> metrics-server (CPU/memoria de los pods para el HPA y kubectl top)"
+# shellcheck disable=SC2046
+helm upgrade --install metrics-server metrics-server/metrics-server \
+  --namespace kube-system \
+  --values "$VALUES/metrics-server-values.yaml" \
+  $(version_de "$METRICS_SERVER_CHART_VERSION") \
+  --wait --timeout 5m
+
 echo "==> Versiones instaladas (para fijarlas en monitoring/versions.env)"
 helm list --namespace "$NS"
+helm list --namespace kube-system
 
 # En el pipeline (CI=true) nunca se imprime la clave en los logs
 if [[ -z "${CI:-}" ]]; then

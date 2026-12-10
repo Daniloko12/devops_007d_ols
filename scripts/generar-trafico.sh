@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Genera tráfico variado contra la API para poblar el dashboard:
 # respuestas 200, 201, 204, 400 y 404, y operaciones de negocio (crear/eliminar).
+# Por defecto entra por el Ingress Gateway de Istio, así el tráfico pasa por la malla
+# y aparece tanto en las métricas de la app como en las de Istio.
 #
 # Uso:  ./scripts/generar-trafico.sh [segundos]      (por defecto 120)
 #       BASE_URL=http://localhost:8080 ./scripts/generar-trafico.sh 60
@@ -10,12 +12,12 @@ DURACION="${1:-120}"
 declare -A CONTEO=()
 
 if [[ -z "${BASE_URL:-}" ]]; then
-  kubectl -n peliculas port-forward svc/peliculas 18081:8080 >/dev/null 2>&1 &
+  kubectl -n istio-ingress port-forward svc/istio-ingressgateway 18081:80 >/dev/null 2>&1 &
   PF_PID=$!
   trap 'kill "$PF_PID" 2>/dev/null || true' EXIT
   BASE_URL="http://localhost:18081"
   for _ in $(seq 1 20); do
-    curl -s -o /dev/null "$BASE_URL/actuator/health" && break
+    curl -s -o /dev/null "$BASE_URL/peliculas" && break
     sleep 1
   done
 fi
@@ -51,6 +53,7 @@ while ((SECONDS < FIN)); do
   pedir GET "/peliculas/$((RANDOM % 6 + 1))"             # 200
   pedir GET /peliculas/titulo/Gladiador                  # 200
   pedir GET /peliculas/titulo/Interstellar               # 200
+  pedir GET /peliculas/genero/Drama                      # 200
   pedir GET /peliculas/999999                            # 404
   pedir GET /peliculas/abc                               # 400
   pedir POST /peliculas/agregar '{"titulo":"","genero":"Drama","anio":1800,"actorPrincipal":"X"}'  # 400

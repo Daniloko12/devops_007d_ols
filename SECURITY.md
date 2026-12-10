@@ -29,6 +29,8 @@ y el despliegue. El detalle de cada control está en [docs/cumplimiento.md](docs
 | Imagen vulnerable | 0 HIGH/CRITICAL con corrección | Trivy image |
 | Dependencias desactualizadas | PR semanales y de seguridad | Dependabot |
 | Cambios no revisados | PR obligatorio con gates requeridos, sin force-push | Ruleset `proteccion-main-develop` |
+| Despliegue no autorizado | Aprobación de un revisor y solo desde `main` | Entorno `produccion` de GitHub |
+| Tráfico entre servicios expuesto | mTLS automático, solo `/peliculas` y Swagger expuestos por el Ingress Gateway | Istio |
 
 ## Excepciones
 

@@ -7,6 +7,7 @@
 #   R_TESTS R_SONAR R_SNYK R_AUDITORIA R_DOCKER R_DEPLOY  -> success | failure | skipped | cancelled
 #   SONAR_APLICA -> true | false (plan Free de SonarCloud: solo main y PR hacia main)
 #   R_PROTECCION -> salida de scripts/auditar-proteccion-rama.sh ("ok", "faltan: ..." o "sin datos ...")
+#   R_APROBACION -> salida de scripts/auditar-aprobacion-despliegue.sh (mismo formato)
 #   VULNS TAG EVENTO RAMA ACTOR COMMIT RUN_URL RUN_NUMERO
 set -euo pipefail
 
@@ -32,6 +33,14 @@ case "${R_PROTECCION:-}" in
   "")      ESTADO_PROTECCION="— sin dato" ;;
   "sin datos"*) ESTADO_PROTECCION="— ${R_PROTECCION}" ;;
   *)       ESTADO_PROTECCION="⚠️ Desviación: ${R_PROTECCION}" ;;
+esac
+
+# Mismo criterio para el entorno de producción con aprobación obligatoria
+case "${R_APROBACION:-}" in
+  ok)      ESTADO_APROBACION="✅ Activa" ;;
+  "")      ESTADO_APROBACION="— sin dato" ;;
+  "sin datos"*) ESTADO_APROBACION="— ${R_APROBACION}" ;;
+  *)       ESTADO_APROBACION="⚠️ Desviación: ${R_APROBACION}" ;;
 esac
 
 GATES_OK=true
@@ -64,6 +73,7 @@ cat <<EOF
 | 7 | Vulnerabilidades de la imagen | Trivy image | 0 HIGH/CRITICAL con corrección | ISO/IEC 27001:2022 A.8.8 | $(estado "${R_DOCKER:-}") |
 | 8 | Despliegue verificado y rollback | kind + smoke-test.sh | rollout y verificaciones OK | ISO/IEC 27001:2022 A.8.32 | $(estado "${R_DEPLOY:-}") |
 | 9 | Protección de la rama main | GitHub Ruleset + auditar-proteccion-rama.sh | PR obligatorio, 5 gates requeridos, sin force-push ni borrado | ISO/IEC 27001:2022 A.8.4, A.8.32 | ${ESTADO_PROTECCION} |
+| 10 | Aprobación para desplegar a producción | GitHub Environment + auditar-aprobacion-despliegue.sh | Revisor obligatorio, despliegue solo desde main | ISO/IEC 27001:2022 A.8.32 | ${ESTADO_APROBACION} |
 
 Cambios a \`main\` y \`develop\`: solo por Pull Request con los gates 1 a 7 en verde (ruleset \`proteccion-main-develop\`).
 

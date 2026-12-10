@@ -12,7 +12,7 @@ for comando in docker kind kubectl helm openssl python3 curl; do
   command -v "$comando" >/dev/null || { echo "Falta '$comando' en el PATH."; exit 1; }
 done
 
-echo "==> 1/6 Clúster kind '$CLUSTER'"
+echo "==> 1/7 Clúster kind '$CLUSTER'"
 if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
   echo "El clúster ya existe: se reutiliza."
 else
@@ -20,19 +20,22 @@ else
 fi
 kubectl config use-context "kind-$CLUSTER" >/dev/null
 
-echo "==> 2/6 Stack de monitoreo"
+echo "==> 2/7 Stack de monitoreo"
 "$ROOT/scripts/install-monitoring.sh"
 
-echo "==> 3/6 Imagen Docker del microservicio"
+echo "==> 3/7 Istio (malla de servicios)"
+"$ROOT/scripts/install-istio.sh"
+
+echo "==> 4/7 Imagen Docker del microservicio"
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local)"
 docker build -t "$IMAGEN" --build-arg GIT_COMMIT="$COMMIT" \
   -f "$ROOT/Dockerfile" "$ROOT/peliculas/peliculas/peliculas"
 kind load docker-image "$IMAGEN" --name "$CLUSTER"
 
-echo "==> 4/6 Secretos de la base de datos"
+echo "==> 5/7 Secretos de la base de datos"
 "$ROOT/scripts/create-secrets.sh"
 
-echo "==> 5/6 Despliegue (kubectl apply -k k8s/)"
+echo "==> 6/7 Despliegue (kubectl apply -k k8s/)"
 kubectl apply -k "$ROOT/k8s"
 kubectl -n peliculas rollout status statefulset/mysql --timeout=300s
 "$ROOT/scripts/asegurar-usuario-exporter.sh"
@@ -40,7 +43,7 @@ kubectl -n peliculas rollout status statefulset/mysql --timeout=300s
 kubectl -n peliculas rollout restart deployment/peliculas
 kubectl -n peliculas rollout status deployment/peliculas --timeout=300s
 
-echo "==> 6/6 Verificación"
+echo "==> 7/7 Verificación"
 "$ROOT/scripts/smoke-test.sh"
 
 echo

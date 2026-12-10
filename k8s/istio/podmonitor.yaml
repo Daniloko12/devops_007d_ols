@@ -1,0 +1,22 @@
+# Prometheus lee las métricas de los proxies Envoy de Istio (puerto http-envoy-prom):
+# sidecars de peliculas e Ingress Gateway. Entre ellas istio_requests_total
+# (peticiones por código y origen/destino) e istio_request_duration_milliseconds (latencia).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-proxies
+  labels:
+    app.kubernetes.io/name: istio-proxies
+spec:
+  namespaceSelector:
+    matchNames:
+      - peliculas
+      - istio-ingress
+  selector:
+    matchExpressions:
+      - key: service.istio.io/canonical-name
+        operator: Exists
+  podMetricsEndpoints:
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      interval: 15s

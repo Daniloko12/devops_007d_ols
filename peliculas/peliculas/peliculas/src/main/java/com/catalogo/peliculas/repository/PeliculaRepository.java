@@ -4,6 +4,7 @@ import com.catalogo.peliculas.model.Pelicula;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository // Indica que esta interfaz es un componente de acceso a datos
@@ -23,5 +24,8 @@ public interface PeliculaRepository extends JpaRepository<Pelicula, Integer> {
     Optional<Pelicula> findByTituloIgnoreCase(String titulo);
 
     boolean existsByTituloIgnoreCase(String titulo);
+
+    // Filtrar por género (ignorando mayúsculas/minúsculas), ordenado por título
+    List<Pelicula> findByGeneroIgnoreCaseOrderByTituloAsc(String genero);
     
 }

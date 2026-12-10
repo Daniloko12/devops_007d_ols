@@ -54,6 +54,15 @@ public class PeliculaController {
                 .orElseThrow(PeliculaNoEncontradaException::porTitulo);
     }
 
+    @Operation(summary = "Filtrar películas por género",
+            description = "Devuelve las películas del género indicado, ordenadas por título. "
+                    + "No distingue mayúsculas de minúsculas; si no hay coincidencias responde una lista vacía.")
+    @ApiResponse(responseCode = "200", description = "Lista obtenida (puede venir vacía)")
+    @GetMapping("/genero/{genero}")
+    public List<Pelicula> buscarPorGenero(@PathVariable String genero) {
+        return service.buscarPorGenero(genero);
+    }
+
     @Operation(summary = "Buscar película por id")
     @ApiResponse(responseCode = "200", description = "Película encontrada")
     @ApiResponse(responseCode = "400", description = "El id no es numérico")

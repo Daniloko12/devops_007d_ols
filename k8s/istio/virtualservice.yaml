@@ -1,0 +1,33 @@
+# Enrutamiento del tráfico que entra por el Gateway:
+# - Solo se exponen la API (/peliculas) y su documentación (Swagger). /actuator
+#   (salud y métricas) queda accesible solo dentro del clúster: el Gateway responde 404.
+# - Timeout de 10 s y 2 reintentos solo ante fallas de conexión (no se repiten
+#   peticiones que ya llegaron a la app, para no duplicar altas).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: peliculas
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - peliculas-gateway
+  http:
+    - name: api-peliculas
+      match:
+        - uri:
+            prefix: /peliculas
+        - uri:
+            prefix: /swagger-ui
+        - uri:
+            prefix: /v3/api-docs
+      route:
+        - destination:
+            host: peliculas.peliculas.svc.cluster.local
+            port:
+              number: 8080
+      timeout: 10s
+      retries:
+        attempts: 2
+        perTryTimeout: 4s
+        retryOn: connect-failure,refused-stream

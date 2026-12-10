@@ -80,6 +80,13 @@ class PeliculaServiceTest {
     }
 
     @Test
+    void buscarPorGeneroQuitaEspaciosYDelegaEnElRepositorio() {
+        when(repository.findByGeneroIgnoreCaseOrderByTituloAsc("Accion")).thenReturn(List.of(pelicula(1)));
+
+        assertThat(service.buscarPorGenero("  Accion ")).containsExactly(pelicula(1));
+    }
+
+    @Test
     void guardarPeliculaPersisteYRegistraMetricaCrear() {
         when(repository.save(any(Pelicula.class))).thenReturn(pelicula(10));
 

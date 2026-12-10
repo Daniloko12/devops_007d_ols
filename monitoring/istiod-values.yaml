@@ -1,0 +1,29 @@
+# Valores de istiod (chart istio/istiod) para el clúster kind (local y CI).
+pilot:
+  # Usa el plugin CNI (chart istio/cni): los pods no llevan el init container
+  # privilegiado istio-init. Requisito para la Pod Security Standard "restricted".
+  cni:
+    enabled: true
+  autoscaleEnabled: false
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+global:
+  # Recursos del sidecar istio-proxy que se inyecta en cada pod de la malla
+  proxy:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+
+meshConfig:
+  # Log de acceso de Envoy en JSON por la salida estándar: Alloy lo envía a Loki
+  # junto con los logs de la app (contenedor istio-proxy).
+  accessLogFile: /dev/stdout
+  accessLogEncoding: JSON

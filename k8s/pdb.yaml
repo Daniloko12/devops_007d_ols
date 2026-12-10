@@ -1,0 +1,13 @@
+# PodDisruptionBudget: durante interrupciones voluntarias (drenar un nodo,
+# actualizar el clúster) Kubernetes mantiene al menos 1 pod de peliculas atendiendo.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: peliculas
+  labels:
+    app.kubernetes.io/name: peliculas
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: peliculas

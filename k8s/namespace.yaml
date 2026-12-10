@@ -1,6 +1,8 @@
 # Pod Security Standards en nivel "restricted" (el más estricto de Kubernetes):
 # rechaza pods que corran como root, escalen privilegios o no limiten capacidades.
 # Control alineado con CIS Kubernetes Benchmark (sección 5.2, políticas de pods).
+# istio-injection=enabled: Istio agrega el sidecar istio-proxy a los pods del namespace
+# (con el plugin CNI, el sidecar también cumple "restricted").
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -10,3 +12,4 @@ metadata:
     pod-security.kubernetes.io/enforce-version: latest
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted
+    istio-injection: enabled

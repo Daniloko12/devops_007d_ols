@@ -9,6 +9,9 @@
 # Cada gate termina con exit code != 0 ante una falla crítica. Como imagen-docker
 # y despliegue-k8s dependen de ellos (needs), quedan "skipped": nada se publica
 # ni se despliega. La regla de protección de main exige además estos checks en verde.
+#
+# Gate 1 ejecuta las pruebas DENTRO de un contenedor (etapa "pruebas" del Dockerfile).
+# imagen-docker publica en GHCR (la usa el despliegue) y en Docker Hub.
 # =============================================================================
 name: CI/CD Microservicio Peliculas
 
@@ -44,7 +47,63 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # GATE 1: compila, ejecuta las pruebas y exige cobertura mínima (JaCoCo)
+  # Convenciones del repositorio en cada PR (docs/estrategia-ramas.md):
+  # nombre de la rama, destino permitido según el tipo de rama y título en
+  # Conventional Commits. Los valores llegan por variables de entorno (no se
+  # interpolan en el script) para evitar inyección de comandos desde el título.
+  # ---------------------------------------------------------------------------
+  convenciones-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Revisar rama, destino y título del PR
+        env:
+          RAMA: ${{ github.head_ref }}
+          DESTINO: ${{ github.base_ref }}
+          TITULO: ${{ github.event.pull_request.title }}
+          AUTOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          patron_rama='^(feature|hotfix|fix|docs|chore|ci|refactor|test|release)/[a-z0-9][a-z0-9._-]*$'
+          patron_titulo='^(feat|fix|docs|ci|chore|refactor|test|build|perf|revert|release)(\([a-z0-9-]+\))?!?: .+'
+          errores=0
+
+          case "$RAMA" in
+            main|develop|dependabot/*) ;;
+            *)
+              if [[ ! "$RAMA" =~ $patron_rama ]]; then
+                echo "::error::La rama '$RAMA' no sigue el formato <tipo>/<descripcion-en-minusculas>"
+                errores=1
+              fi ;;
+          esac
+
+          case "$RAMA" in
+            hotfix/*)            permitido="main develop" ;;
+            develop|release/*)   permitido="main" ;;
+            main)                permitido="develop" ;;
+            *)                   permitido="develop" ;;
+          esac
+          if [[ " $permitido " != *" $DESTINO "* ]]; then
+            echo "::error::La rama '$RAMA' no debe integrarse en '$DESTINO' (destino permitido: $permitido)"
+            errores=1
+          fi
+
+          if [[ "$AUTOR" != "dependabot[bot]" && ! "$TITULO" =~ $patron_titulo ]]; then
+            echo "::error::El título del PR no sigue Conventional Commits: <tipo>(<alcance>): <descripción>"
+            errores=1
+          fi
+
+          {
+            echo "### Convenciones del PR"
+            echo "| Regla | Valor | Resultado |"
+            echo "|---|---|---|"
+            echo "| Rama → destino | \`$RAMA\` → \`$DESTINO\` | $([[ $errores == 0 ]] && echo '✅' || echo 'revisar') |"
+            echo "| Título | $TITULO | $([[ "$TITULO" =~ $patron_titulo || "$AUTOR" == "dependabot[bot]" ]] && echo '✅' || echo '❌') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$errores"
+
+  # ---------------------------------------------------------------------------
+  # GATE 1: pruebas y cobertura mínima (JaCoCo) ejecutadas dentro de un contenedor
   # ---------------------------------------------------------------------------
   gate-tests-cobertura:
     runs-on: ubuntu-latest
@@ -60,12 +119,38 @@ jobs:
           java-version: "21"
           cache: maven
 
+      - uses: docker/setup-buildx-action@v4
+
       - name: Registrar inicio
         run: echo "INICIO=$(date +%s)" >> "$GITHUB_ENV"
 
-      - name: Compilar, ejecutar tests y exigir cobertura >= 80 % (falla si no se cumple)
-        working-directory: ${{ env.PROYECTO }}
-        run: mvn -B -ntp clean verify
+      # docker build --target reportes-pruebas: compila y ejecuta "mvn verify" (pruebas
+      # unitarias, de integración con H2 y verificación de cobertura JaCoCo) dentro del
+      # contenedor maven:3.9.6-eclipse-temurin-21, el mismo que compila la imagen.
+      # Los reportes se copian a target/ del runner para los pasos siguientes.
+      # no-cache-filters: la etapa "pruebas" se ejecuta siempre (no se reutiliza un
+      # resultado guardado en caché); las dependencias de Maven sí se toman de la caché.
+      - name: Ejecutar pruebas y cobertura dentro del contenedor (Dockerfile, etapa "pruebas")
+        uses: docker/build-push-action@v7
+        with:
+          context: ./peliculas/peliculas/peliculas
+          file: ./Dockerfile
+          target: reportes-pruebas
+          outputs: type=local,dest=${{ env.PROYECTO }}/target
+          no-cache-filters: pruebas
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=pruebas
+          cache-to: type=gha,scope=pruebas,mode=max
+
+      - name: Resultado de pruebas y cobertura >= 80 % (falla si no se cumple)
+        run: |
+          estado="$(cat "$PROYECTO/target/estado-pruebas" 2>/dev/null || echo 1)"
+          if [[ "$estado" != "0" ]]; then
+            echo "::error::Pruebas fallidas o cobertura bajo el mínimo (mvn verify dentro del contenedor terminó con código $estado)"
+            exit 1
+          fi
+          echo "Pruebas y cobertura OK (ejecutadas dentro del contenedor)"
 
       - name: Medir duración del build
         id: medir
@@ -401,6 +486,43 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: docker push "$IMAGEN:$TAG"
 
+      # Docker Hub: usuario en la variable DOCKERHUB_USUARIO y token de acceso (Read & Write)
+      # en el secreto DOCKERHUB_TOKEN (Settings > Secrets and variables > Actions).
+      # Solo se llega aquí si las pruebas, los 4 gates y Trivy pasaron.
+      - name: Verificar configuración de Docker Hub
+        if: env.PUBLICAR == 'true'
+        env:
+          USUARIO: ${{ vars.DOCKERHUB_USUARIO }}
+          TOKEN_CONFIGURADO: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+        run: |
+          if [[ -z "$USUARIO" || "$TOKEN_CONFIGURADO" != "true" ]]; then
+            echo "::error::Falta la variable DOCKERHUB_USUARIO o el secreto DOCKERHUB_TOKEN"
+            exit 1
+          fi
+
+      - name: Iniciar sesión en Docker Hub
+        if: env.PUBLICAR == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USUARIO }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publicar imagen en Docker Hub (tag por commit y latest)
+        if: env.PUBLICAR == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          DESTINO: docker.io/${{ vars.DOCKERHUB_USUARIO }}/peliculas
+        run: |
+          docker tag "$IMAGEN:$TAG" "$DESTINO:$TAG"
+          docker tag "$IMAGEN:$TAG" "$DESTINO:latest"
+          docker push "$DESTINO:$TAG"
+          docker push "$DESTINO:latest"
+          {
+            echo "### Imagen publicada"
+            echo "- GHCR (la usa el despliegue): \`$IMAGEN:$TAG\`"
+            echo "- Docker Hub: \`$DESTINO:$TAG\` y \`$DESTINO:latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ---------------------------------------------------------------------------
   # Despliegue en Kubernetes (kind) con producción simulada, smoke tests,
   # rollback automático y promoción a "stable". Solo main o ejecución manual.
@@ -408,6 +530,10 @@ jobs:
   despliegue-k8s:
     needs: [gate-tests-cobertura, gate-snyk, imagen-docker]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Entorno protegido: el job espera la aprobación de un revisor antes de desplegar
+    # y solo se permite desde main (scripts/configurar-repositorio.sh lo configura).
+    environment:
+      name: produccion
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -421,8 +547,11 @@ jobs:
       - name: Crear clúster Kubernetes (kind)
         run: kind create cluster --name ep3 --config monitoring/kind-config.yaml --wait 120s
 
-      - name: Instalar observabilidad (Prometheus, Grafana, Loki, Alloy, Pushgateway)
+      - name: Instalar observabilidad (Prometheus, Grafana, Loki, Alloy, Pushgateway, metrics-server)
         run: ./scripts/install-monitoring.sh
+
+      - name: Instalar Istio (malla de servicios con CNI e Ingress Gateway)
+        run: ./scripts/install-istio.sh
 
       - name: Iniciar sesión en GHCR
         uses: docker/login-action@v4
@@ -516,6 +645,10 @@ jobs:
           kubectl -n peliculas rollout history deployment/peliculas > evidencia/rollout-history.txt 2>&1 || true
           kubectl get events -A --sort-by=.lastTimestamp > evidencia/eventos.txt 2>&1 || true
           kubectl -n peliculas describe pods > evidencia/describe-pods-peliculas.txt 2>&1 || true
+          kubectl -n peliculas get hpa,pdb -o wide > evidencia/escalabilidad-hpa-pdb.txt 2>&1 || true
+          kubectl -n peliculas describe hpa peliculas >> evidencia/escalabilidad-hpa-pdb.txt 2>&1 || true
+          kubectl -n peliculas get gateways.networking.istio.io,virtualservices.networking.istio.io,destinationrules.networking.istio.io,peerauthentications.security.istio.io \
+            > evidencia/istio-recursos.txt 2>&1 || true
           # Logs para diagnosticar sin repetir la ejecución ("anterior" = intento previo a un reinicio).
           # No contienen claves: las credenciales llegan por variables de entorno desde el Secret.
           for c in mysql mysqld-exporter; do
@@ -532,6 +665,7 @@ jobs:
             echo "| Imagen en ejecución al terminar | \`$EN_EJECUCION\` |"
             echo "| Había versión stable previa | ${HAY_STABLE:-false} |"
             echo "| Tiempo de despliegue + verificación | ${DURACION:-no completado} s |"
+            echo "| Réplicas (HPA: actuales / mín / máx) | $(kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentReplicas} / {.spec.minReplicas} / {.spec.maxReplicas}' 2>/dev/null || echo 'no disponible') |"
           } >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat evidencia/rollout-history.txt >> "$GITHUB_STEP_SUMMARY"
@@ -570,9 +704,22 @@ jobs:
             echo "::warning::Protección de la rama main: $ESTADO"
           fi
 
+      # El entorno "produccion" debe seguir exigiendo aprobación y permitir solo main
+      - name: Auditar aprobación obligatoria para desplegar a producción
+        id: aprobacion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ESTADO="$(./scripts/auditar-aprobacion-despliegue.sh "${{ github.repository }}" produccion)"
+          echo "estado=$ESTADO" >> "$GITHUB_OUTPUT"
+          if [[ "$ESTADO" != "ok" ]]; then
+            echo "::warning::Entorno produccion: $ESTADO"
+          fi
+
       - name: Generar reporte de auditoría
         env:
           R_PROTECCION: ${{ steps.proteccion.outputs.estado }}
+          R_APROBACION: ${{ steps.aprobacion.outputs.estado }}
           R_TESTS: ${{ needs.gate-tests-cobertura.result }}
           R_SONAR: ${{ needs.gate-sonarcloud.result }}
           SONAR_APLICA: ${{ needs.gate-sonarcloud.outputs.aplica }}

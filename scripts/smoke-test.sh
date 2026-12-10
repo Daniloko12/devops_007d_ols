@@ -10,6 +10,7 @@ set -euo pipefail
 APP_PORT=18080
 PROM_PORT=19090
 LOKI_PORT=13100
+GW_PORT=18082
 FALLAS=0
 PIDS=()
 
@@ -83,6 +84,7 @@ verificar_http "Readiness (app + BD)" "$BASE/actuator/health/readiness" 200
 verificar_http "Listar películas" "$BASE/peliculas" 200
 # Búsqueda por título: falla con 500 si la carga inicial duplicó registros (2 réplicas a la vez)
 verificar_http "Buscar por título" "$BASE/peliculas/titulo/Gladiador" 200
+verificar_http "Filtrar por género" "$BASE/peliculas/genero/Drama" 200
 verificar_http "Película inexistente" "$BASE/peliculas/999999" 404
 verificar_http "Id no numérico" "$BASE/peliculas/abc" 400
 # Se guarda la respuesta completa antes de buscar: con "curl | grep -q" y pipefail,
@@ -96,9 +98,9 @@ fi
 
 echo "==> 2. Prometheus (puede tardar hasta 3 min en descubrir los targets)"
 port_forward monitoring svc/kps-prometheus "$PROM_PORT" 9090
-# Todas las réplicas definidas en el Deployment deben estar siendo scrapeadas
-REPLICAS="$(kubectl -n peliculas get deployment peliculas -o jsonpath='{.spec.replicas}')"
-esperar_minimo "Réplicas de peliculas scrapeadas (up, esperadas: $REPLICAS)" \
+# Al menos el mínimo de réplicas del HPA debe estar siendo scrapeado
+REPLICAS="$(kubectl -n peliculas get hpa peliculas -o jsonpath='{.spec.minReplicas}')"
+esperar_minimo "Réplicas de peliculas scrapeadas (up, mínimo: $REPLICAS)" \
   "consulta_prometheus 'sum(up{job=\"peliculas\"})'" "$REPLICAS" 180
 esperar_minimo "MySQL disponible (mysql_up)" "consulta_prometheus 'max(mysql_up)'" 1 180
 esperar_minimo "Pushgateway scrapeado (up)" "consulta_prometheus 'sum(up{job=\"pushgateway\"})'" 1 180
@@ -107,6 +109,29 @@ echo "==> 3. Loki"
 port_forward monitoring svc/loki-gateway "$LOKI_PORT" 80
 esperar_minimo "Líneas de log de peliculas en Loki (10 min)" \
   "consulta_loki 'sum(count_over_time({namespace=\"peliculas\"}[10m]))'" 1 120
+
+echo "==> 4. Autoescalado (HPA y metrics-server)"
+HPA_MIN="$(kubectl -n peliculas get hpa peliculas -o jsonpath='{.spec.minReplicas}')"
+esperar_minimo "HPA: réplicas actuales >= mínimo ($HPA_MIN)" \
+  "kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentReplicas}'" "$HPA_MIN" 120
+esperar_minimo "HPA recibe el uso de CPU desde metrics-server (%)" \
+  "kubectl -n peliculas get hpa peliculas -o jsonpath='{.status.currentMetrics[0].containerResource.current.averageUtilization}'" 0 180
+
+echo "==> 5. Istio (malla de servicios)"
+CON_SIDECAR="$(kubectl -n peliculas get pods -l app.kubernetes.io/name=peliculas \
+  -o jsonpath='{range .items[*]}{.metadata.labels.security\.istio\.io/tlsMode}{"\n"}{end}' | grep -c '^istio$' || true)"
+if ((CON_SIDECAR >= 1)); then
+  ok "Pods de peliculas con sidecar de Istio ($CON_SIDECAR)"
+else
+  falla "Los pods de peliculas no tienen el sidecar de Istio"
+fi
+port_forward istio-ingress svc/istio-ingressgateway "$GW_PORT" 80
+GW="http://localhost:$GW_PORT"
+verificar_http "API a través del Ingress Gateway (/peliculas)" "$GW/peliculas" 200
+verificar_http "Actuator no expuesto por el Ingress Gateway" "$GW/actuator/health" 404
+for _ in $(seq 1 20); do curl -s -o /dev/null "$GW/peliculas" || true; done
+esperar_minimo "Métricas de Istio en Prometheus (istio_requests_total)" \
+  "consulta_prometheus 'sum(istio_requests_total{reporter=\"destination\", destination_workload=\"peliculas\"})'" 1 180
 
 echo
 if ((FALLAS > 0)); then

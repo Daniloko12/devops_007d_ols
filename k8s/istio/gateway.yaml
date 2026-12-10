@@ -1,0 +1,16 @@
+# Puerta de entrada HTTP a la malla: el Ingress Gateway de Istio (namespace istio-ingress)
+# escucha en el puerto 80 y entrega las peticiones al VirtualService "peliculas".
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: peliculas-gateway
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "*"
