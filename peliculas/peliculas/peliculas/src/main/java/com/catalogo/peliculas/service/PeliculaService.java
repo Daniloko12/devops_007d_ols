@@ -40,6 +40,11 @@ public class PeliculaService {
         return repository.findByTituloIgnoreCase(titulo);
     }
 
+    // ── GET: filtrar por género (lista vacía si no hay coincidencias) ─
+    public List<Pelicula> buscarPorGenero(String genero) {
+        return repository.findByGeneroIgnoreCaseOrderByTituloAsc(genero.trim());
+    }
+
     // ── GET: buscar por ID (Optional porque puede no existir) ───────
     public Optional<Pelicula> buscarPorId(Integer id) {
         return repository.findById(id);

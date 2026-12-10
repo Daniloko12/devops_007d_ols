@@ -51,6 +51,7 @@ while ((SECONDS < FIN)); do
   pedir GET "/peliculas/$((RANDOM % 6 + 1))"             # 200
   pedir GET /peliculas/titulo/Gladiador                  # 200
   pedir GET /peliculas/titulo/Interstellar               # 200
+  pedir GET /peliculas/genero/Drama                      # 200
   pedir GET /peliculas/999999                            # 404
   pedir GET /peliculas/abc                               # 400
   pedir POST /peliculas/agregar '{"titulo":"","genero":"Drama","anio":1800,"actorPrincipal":"X"}'  # 400

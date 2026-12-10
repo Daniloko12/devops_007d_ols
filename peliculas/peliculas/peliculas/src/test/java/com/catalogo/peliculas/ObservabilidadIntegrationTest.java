@@ -8,6 +8,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.equalToIgnoringCase;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -52,6 +55,14 @@ class ObservabilidadIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.app.name").value("peliculas"))
                 .andExpect(jsonPath("$.app.commit").value("local"));
+    }
+
+    @Test
+    void filtrarPorGeneroDevuelveSoloPeliculasDeEseGeneroSinDistinguirMayusculas() throws Exception {
+        mockMvc.perform(get("/peliculas/genero/drama"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].titulo", hasItem("Parásitos")))
+                .andExpect(jsonPath("$[*].genero", everyItem(equalToIgnoringCase("drama"))));
     }
 
     @Test
