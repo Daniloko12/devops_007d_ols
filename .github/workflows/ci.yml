@@ -474,6 +474,10 @@ jobs:
   despliegue-k8s:
     needs: [gate-tests-cobertura, gate-snyk, imagen-docker]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Entorno protegido: el job espera la aprobación de un revisor antes de desplegar
+    # y solo se permite desde main (scripts/configurar-repositorio.sh lo configura).
+    environment:
+      name: produccion
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -644,9 +648,22 @@ jobs:
             echo "::warning::Protección de la rama main: $ESTADO"
           fi
 
+      # El entorno "produccion" debe seguir exigiendo aprobación y permitir solo main
+      - name: Auditar aprobación obligatoria para desplegar a producción
+        id: aprobacion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ESTADO="$(./scripts/auditar-aprobacion-despliegue.sh "${{ github.repository }}" produccion)"
+          echo "estado=$ESTADO" >> "$GITHUB_OUTPUT"
+          if [[ "$ESTADO" != "ok" ]]; then
+            echo "::warning::Entorno produccion: $ESTADO"
+          fi
+
       - name: Generar reporte de auditoría
         env:
           R_PROTECCION: ${{ steps.proteccion.outputs.estado }}
+          R_APROBACION: ${{ steps.aprobacion.outputs.estado }}
           R_TESTS: ${{ needs.gate-tests-cobertura.result }}
           R_SONAR: ${{ needs.gate-sonarcloud.result }}
           SONAR_APLICA: ${{ needs.gate-sonarcloud.outputs.aplica }}
