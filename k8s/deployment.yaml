@@ -1,5 +1,6 @@
-# Microservicio peliculas: 2 réplicas, probes de Actuator y límites de CPU/memoria.
+# Microservicio peliculas: probes de Actuator y límites de CPU/memoria.
 # Los límites son necesarios para los paneles "uso vs. límite" de Grafana y las alertas.
+# El número de réplicas (2 a 5) lo controla el HPA (hpa.yaml) según el uso de CPU.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,7 +8,7 @@ metadata:
   labels:
     app.kubernetes.io/name: peliculas
 spec:
-  replicas: 2
+  # Sin "replicas": si se fijara aquí, cada "kubectl apply" pisaría la decisión del HPA
   revisionHistoryLimit: 5 # historial disponible para "kubectl rollout undo"
   # Si en 180 s el rollout no avanza (pods que no quedan listos), se marca como fallido:
   # el pipeline lo detecta y ejecuta el rollback automático

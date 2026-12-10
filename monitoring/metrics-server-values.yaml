@@ -1,0 +1,8 @@
+# metrics-server: entrega el uso de CPU y memoria de los pods a la API de métricas
+# de Kubernetes (metrics.k8s.io). La usan el HPA y "kubectl top".
+args:
+  # kind usa certificados autofirmados en el kubelet: se omite su verificación.
+  # Solo para el clúster local/CI; en un clúster gestionado no se usa este flag.
+  - --kubelet-insecure-tls
+  # Resolución de 15 s (igual que el scrape de Prometheus) para reaccionar rápido a la carga
+  - --metric-resolution=15s
