@@ -118,6 +118,27 @@ class PeliculaControllerTest {
                 .andExpect(jsonPath("$.status").value(404));
     }
 
+    // ---------- GET /peliculas/genero/{genero} ----------
+
+    @Test
+    void filtrarPorGeneroRetorna200ConLasPeliculasDelGenero() throws Exception {
+        when(service.buscarPorGenero("accion")).thenReturn(List.of(gladiador()));
+
+        mockMvc.perform(get("/peliculas/genero/accion"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].genero").value("Accion"));
+    }
+
+    @Test
+    void filtrarPorGeneroSinCoincidenciasRetorna200ConListaVacia() throws Exception {
+        when(service.buscarPorGenero("western")).thenReturn(List.of());
+
+        mockMvc.perform(get("/peliculas/genero/western"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
     // ---------- POST /peliculas/agregar ----------
 
     @Test
